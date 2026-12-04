@@ -18,6 +18,17 @@
         flushStartupLog();
     }
 
+    function beginFilenameStep(step) {
+        startupLog("FILENAME | BEFORE | Step=" + step);
+        return new Date().getTime();
+    }
+
+    function endFilenameStep(step, started, detail) {
+        startupLog("FILENAME | AFTER | Step=" + step +
+            " | ElapsedMs=" + (new Date().getTime() - started) +
+            (detail ? " | " + detail : ""));
+    }
+
     function flushStartupLog() {
         if (!startupLogFile || startupLogLines.length === 0) { return; }
         try {
@@ -50,7 +61,7 @@
         debugFolderPath: "G:/047-Pearl/Work/Design/SITKA/autoCapture_Debugger",
         // ชื่อและเวอร์ชันที่แสดงบนแถบชื่อหน้าต่าง ScriptUI
         uiTitle: "AutoCapture",
-        uiVersion: "1.2.1",
+        uiVersion: "1.2.3",
         // ชื่อ Layer หรือ Group กรอบ เทียบชื่อเต็มโดยไม่แยกตัวพิมพ์และตัดช่องว่างหัวท้าย
         frameLayerNames: ["CutLine","กรอบ","Layout"],
         // ความสูงขั้นต่ำของกรอบเป็นเซนติเมตร (Illustrator API คืนค่า height เป็น points)
@@ -61,6 +72,9 @@
         jpegQuality: 100,
         // จำนวนหลักขั้นต่ำของลำดับกรอบ เช่นกรอบที่ 12 จะได้ 012
         fileNumberDigits: 3,
+        // ช่วงจำนวนตัวอักษรของ OID ที่ยอมรับ ปรับได้เมื่อรูปแบบงานเปลี่ยน
+        minOidLength: 14,
+        maxOidLength: 19,
         // ลำดับ Artboard ที่ใช้ส่งออก เริ่มนับจาก 0 และต้องมีอยู่ในเอกสาร
         exportArtboardIndex: 0,
         // ชื่อ Folder ที่ใช้เก็บ JPG และ log จริง หากเลือก Folder อื่นจะสร้าง Folder นี้ภายใน
@@ -69,6 +83,8 @@
         // Font required for Type markers whose object names end in -BC or _BC.
         barcodeFontFamily: "Libre Barcode 128 Text",
         barcodeFontStyle: "Regular",
+        // Refresh live Name text only for these SKU prefixes. Add more as needed.
+        textRefreshSkuPrefixes: ["N017"],
         // ความกว้างของช่อง path ใน ScriptUI
         uiWidth: 520
     };
@@ -236,26 +252,6 @@
     }
 
     // Walk stacking order from top to bottom, including grouped Type objects.
-    function collectTextFrames(container, result) {
-        var items = container.pageItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            // Some Illustrator collections expose descendants as well as children.
-            if (item.parent && item.parent !== container) {
-                continue;
-            }
-            if (item.typename === "TextFrame") {
-                result.push(item);
-            } else if (item.typename === "GroupItem") {
-                collectTextFrames(item, result);
-            }
-        }
-        var layers = container.layers || [];
-        for (var j = 0; j < layers.length; j++) {
-            collectTextFrames(layers[j], result);
-        }
-    }
-
     function collectNameMarkers(container, result) {
         var items = container.pageItems || [];
         for (var i = 0; i < items.length; i++) {
@@ -306,93 +302,120 @@
         return null;
     }
 
-    function collectNameOrderIds(container, group, result) {
-        var items = container.pageItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            if (item.parent && item.parent !== container) {
+    function collectOidVariableItems(doc, result, warnings) {
+        var variables;
+        var count;
+        try {
+            variables = doc.variables || [];
+            count = variables.length;
+        } catch (countError) {
+            warnings.push("อ่านรายการ OID Variable ไม่สำเร็จ: " + String(countError.message || countError));
+            return;
+        }
+        for (var i = 0; i < count; i++) {
+            var variable;
+            var name;
+            try {
+                variable = variables[i];
+                name = String(variable.name || "");
+            } catch (variableError) {
+                warnings.push("อ่าน Variable ลำดับ " + i + " ไม่สำเร็จ: " +
+                    String(variableError.message || variableError));
                 continue;
             }
-            if (item.typename === "GroupItem") {
-                if (!/^N[0-9]+$/.test(String(item.name || ""))) {
-                    collectNameOrderIds(item, group, result);
-                }
-            } else if (item.typename === "TextFrame") {
-                var markerName = String(item.name || "").replace(/^\s+|\s+$/g, "");
-                var groupNumber = String(group.name).substring(1);
-                var value = String(item.contents || "").replace(/^\s+|\s+$/g, "");
-                if (markerName === "N" + groupNumber + "-OID" ||
-                        markerName === "N" + groupNumber + "_OID") {
-                    result.push({ item: item, group: group, value: value, explicit: true });
-                } else if (!/^N[0-9]+[-_]OID$/.test(markerName)) {
-                    if (!(/^[A-Z0-9]{14,18}$/i.test(value) && /[0-9]/.test(value))) {
-                        value = markerName;
+            if (!/^N[0-9]+[-_]OID$/.test(name)) {
+                continue;
+            }
+            var items;
+            var itemCount;
+            try {
+                items = variable.pageItems || [];
+                itemCount = items.length;
+            } catch (bindingError) {
+                warnings.push("อ่านวัตถุที่ผูกกับ Variable " + name + " ไม่สำเร็จ: " +
+                    String(bindingError.message || bindingError));
+                continue;
+            }
+            for (var j = 0; j < itemCount; j++) {
+                try {
+                    var item = items[j];
+                    if (item.typename === "TextFrame") {
+                        result.push(item);
                     }
-                    if (/^[A-Z0-9]{14,18}$/i.test(value) && /[0-9]/.test(value)) {
-                        result.push({ item: item, group: group, value: value, explicit: false });
-                    }
+                } catch (itemError) {
+                    warnings.push("อ่านวัตถุลำดับ " + j + " ของ Variable " + name +
+                        " ไม่สำเร็จ: " + String(itemError.message || itemError));
                 }
             }
         }
     }
 
-    function collectNameOrderIdGroups(container, result) {
+    function collectOidLayerTextFrames(container, result) {
         var items = container.pageItems || [];
         for (var i = 0; i < items.length; i++) {
             var item = items[i];
             if (item.parent && item.parent !== container) {
                 continue;
             }
-            if (item.typename === "GroupItem") {
-                if (/^N[0-9]+$/.test(String(item.name || ""))) {
-                    collectNameOrderIds(item, item, result);
-                }
-                collectNameOrderIdGroups(item, result);
+            if (item.typename === "TextFrame") {
+                result.push(item);
+            } else if (item.typename === "GroupItem") {
+                collectOidLayerTextFrames(item, result);
             }
         }
         var layers = container.layers || [];
         for (var j = 0; j < layers.length; j++) {
-            collectNameOrderIdGroups(layers[j], result);
+            collectOidLayerTextFrames(layers[j], result);
         }
     }
 
-    function findNameOrderId(frameIndex, frames, candidates) {
-        var bounds = frames[frameIndex].bounds;
-        var selected = null;
-        var explicitCount = 0;
-        var genericCount = 0;
-        var generic = null;
-        for (var i = 0; i < candidates.length; i++) {
-            var candidate = candidates[i];
-            if (!containsItemCenter(bounds, candidate.group) ||
-                    !containsItemCenter(bounds, candidate.item)) {
+    function findOrderIdAtPosition(frameIndex, frames, items, source) {
+        var selected = "";
+        var validCount = 0;
+        var invalidFormatCount = 0;
+        var invalidLengthCount = 0;
+        var overlappingCount = 0;
+        for (var i = 0; i < items.length; i++) {
+            if (!containsItemCenter(frames[frameIndex].bounds, items[i])) {
                 continue;
             }
-            if (candidate.explicit) {
-                selected = candidate;
-                explicitCount++;
+            var overlapping = false;
+            for (var j = 0; j < frames.length; j++) {
+                if (j !== frameIndex && containsItemCenter(frames[j].bounds, items[i])) {
+                    overlapping = true;
+                    break;
+                }
+            }
+            if (overlapping) {
+                overlappingCount++;
+                continue;
+            }
+            var value = String(items[i].contents || "").replace(/^\s+|\s+$/g, "");
+            if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value)) {
+                invalidFormatCount++;
+            } else if (value.length < CONFIG.minOidLength || value.length > CONFIG.maxOidLength) {
+                invalidLengthCount++;
             } else {
-                generic = candidate;
-                genericCount++;
+                selected = value;
+                validCount++;
             }
         }
-        if (explicitCount > 1 || (explicitCount === 0 && genericCount > 1)) {
-            return { reason: "Ambiguous OID in Name group" };
+        if (validCount === 1) {
+            return { value: selected, candidateCount: validCount + invalidFormatCount +
+                invalidLengthCount + overlappingCount, lengthRejected: invalidLengthCount };
         }
-        selected = explicitCount ? selected : generic;
-        if (!selected) {
-            return { reason: "No OID in Name group at export position" };
+        if (validCount > 1) {
+            return { value: "EmptyOID", candidateCount: validCount + invalidFormatCount +
+                invalidLengthCount + overlappingCount, lengthRejected: invalidLengthCount,
+                reason: "Ambiguous " + source + " at export position" };
         }
-        if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(selected.value)) {
-            return { reason: "Invalid OID in Name group" };
-        }
-        for (var j = 0; j < frames.length; j++) {
-            if (j !== frameIndex && (containsItemCenter(frames[j].bounds, selected.item) ||
-                    containsItemCenter(frames[j].bounds, selected.group))) {
-                return { reason: "Ambiguous OID / overlapping frames" };
-            }
-        }
-        return { value: selected.value };
+        return { value: "EmptyOID", candidateCount: invalidFormatCount + invalidLengthCount +
+            overlappingCount, lengthRejected: invalidLengthCount,
+            reason: overlappingCount > 0 ? source + " in overlapping frames" :
+                invalidLengthCount > 0 ? "OID length outside " + CONFIG.minOidLength + "-" +
+                    CONFIG.maxOidLength + " from " + source : invalidFormatCount > 0 ?
+                "Invalid or empty " + source + " at export position" :
+                "No " + source + " at export position" };
     }
 
     function getSku(documentName) {
@@ -555,12 +578,6 @@
         return info;
     }
 
-    function getOrderId(item) {
-        // Illustrator displays contents in the Layers panel when Name is empty.
-        var name = String(item.name || "").replace(/^\s+|\s+$/g, "");
-        return name || String(item.contents || "").replace(/^\s+|\s+$/g, "");
-    }
-
     function containsItemCenter(bounds, item) {
         var itemBounds = item.geometricBounds;
         var x = (itemBounds[0] + itemBounds[2]) / 2;
@@ -590,46 +607,18 @@
         return true;
     }
 
-    function findFirstFrameNameOid(frameIndex, frames, names) {
-        var selected = null;
-        var count = 0;
-        for (var i = 0; i < names.length; i++) {
-            var item = names[i];
-            if (item.typename !== "TextFrame" ||
-                    !/^N1[-_]OID$/i.test(String(item.name || "").replace(/^\s+|\s+$/g, "")) ||
-                    !containsItemCenter(frames[frameIndex].bounds, item)) {
-                continue;
-            }
-            selected = item;
-            count++;
-        }
-        if (count === 0) {
-            return null;
-        }
-        if (count > 1) {
-            return { reason: "Ambiguous N1-OID in Name" };
-        }
-        for (var j = 0; j < frames.length; j++) {
-            if (j !== frameIndex && containsItemCenter(frames[j].bounds, selected)) {
-                return { reason: "Ambiguous OID / overlapping frames" };
-            }
-        }
-        var value = String(selected.contents || "").replace(/^\s+|\s+$/g, "");
-        if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value)) {
-            return { reason: "Invalid N1-OID in Name" };
-        }
-        return { value: value };
-    }
-
-    function prepareExports(doc, frames, skippedFrames) {
+    function prepareExports(doc, frames, skippedFrames, warnings) {
+        var stepStarted = beginFilenameStep("FIND_MATCH_SOURCES");
         var nameLayer = findNamedLayer(doc.layers, "Name", "NAME");
         var oidLayer = findNamedLayer(doc.layers, "OID");
         var oidGroup = null;
         var names = [];
         var oidItems = [];
-        var nameOrderIds = [];
+        var oidLayerItems = null;
+        var invalidOidLengths = 0;
         var exports = [];
         skippedFrames = skippedFrames || [];
+        warnings = warnings || [];
         if (!oidLayer) {
             for (var groupIndex = 0; groupIndex < doc.layers.length; groupIndex++) {
                 oidGroup = findNamedGroup(doc.layers[groupIndex], "OID");
@@ -638,6 +627,13 @@
                 }
             }
         }
+        if (oidGroup) {
+            warnings.push("พบ Group OID กรุณาลบออก");
+        }
+        endFilenameStep("FIND_MATCH_SOURCES", stepStarted,
+            "NameLayer=" + (nameLayer ? nameLayer.name : "-") +
+            " | OIDLayer=" + (oidLayer ? "YES" : "NO") +
+            " | OIDGroup=" + (oidGroup ? "YES" : "NO"));
         if (!nameLayer) {
             for (var missing = 0; missing < frames.length; missing++) {
                 skippedFrames.push({ bounds: frames[missing].bounds, frame: missing + 1,
@@ -645,25 +641,25 @@
             }
             return exports;
         }
+        stepStarted = beginFilenameStep("COLLECT_NAME_MARKERS");
         collectNameMarkers(nameLayer, names);
-        if (oidLayer || oidGroup) {
-            collectTextFrames(oidLayer || oidGroup, oidItems);
-        } else {
-            collectNameOrderIdGroups(nameLayer, nameOrderIds);
-        }
+        endFilenameStep("COLLECT_NAME_MARKERS", stepStarted, "Markers=" + names.length);
+        stepStarted = beginFilenameStep("COLLECT_OID_VARIABLES");
+        collectOidVariableItems(doc, oidItems, warnings);
+        endFilenameStep("COLLECT_OID_VARIABLES", stepStarted,
+            "TextFrames=" + oidItems.length + " | Warnings=" + warnings.length);
+        stepStarted = beginFilenameStep("MATCH_FRAME_ITEMS");
         for (var i = 0; i < frames.length; i++) {
             var number = i + 1;
             var hasName = false;
             var ambiguousName = false;
             var invalidBarcodeFont = false;
-            var hasBarcodeMarker = false;
             for (var j = 0; j < names.length; j++) {
                 if (!containsItemCenter(frames[i].bounds, names[j])) {
                     continue;
                 }
                 hasName = true;
                 if (/[-_]bc$/i.test(String(names[j].name || ""))) {
-                    hasBarcodeMarker = true;
                     if (names[j].typename === "TextFrame" && !hasRequiredBarcodeFont(names[j])) {
                         invalidBarcodeFont = true;
                     }
@@ -683,79 +679,28 @@
                 continue;
             }
 
-            // Frame 001 can use its explicit Name OID when no barcode marker exists.
-            if (i === 0 && !hasBarcodeMarker) {
-                var firstFrameOid = findFirstFrameNameOid(i, frames, names);
-                if (firstFrameOid) {
-                    if (firstFrameOid.reason) {
-                        skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                            reason: firstFrameOid.reason });
-                    } else {
-                        exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                            orderId: firstFrameOid.value });
-                    }
-                    continue;
+            var order = findOrderIdAtPosition(i, frames, oidItems, "OID variable");
+            if (order.candidateCount === 0 && oidLayer) {
+                if (oidLayerItems === null) {
+                    var layerStarted = beginFilenameStep("COLLECT_OID_LAYER_TEXT");
+                    oidLayerItems = [];
+                    collectOidLayerTextFrames(oidLayer, oidLayerItems);
+                    endFilenameStep("COLLECT_OID_LAYER_TEXT", layerStarted,
+                        "TextFrames=" + oidLayerItems.length);
+                }
+                order = findOrderIdAtPosition(i, frames, oidLayerItems, "Layer OID");
+                if (order.value !== "EmptyOID") {
+                    order.source = "Layer OID";
                 }
             }
-
-            if (!oidLayer && !oidGroup) {
-                var fallback = findNameOrderId(i, frames, nameOrderIds);
-                if (fallback.reason) {
-                    skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                        reason: fallback.reason });
-                } else {
-                    exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                        orderId: fallback.value });
-                }
-                continue;
-            }
-
-            var orderItem = null;
-            var emptyOrderItem = null;
-            var orderCount = 0;
-            var emptyOrderCount = 0;
-            for (var orderIndex = 0; orderIndex < oidItems.length; orderIndex++) {
-                if (!containsItemCenter(frames[i].bounds, oidItems[orderIndex])) {
-                    continue;
-                }
-                if (getOrderId(oidItems[orderIndex]) === "") {
-                    emptyOrderItem = oidItems[orderIndex];
-                    emptyOrderCount++;
-                } else {
-                    orderItem = oidItems[orderIndex];
-                    orderCount++;
-                }
-            }
-            // Empty Type objects are placeholders when a populated OID is present.
-            // Keep the existing EmptyOID fallback when the only OID is empty.
-            if (orderCount === 0) {
-                orderItem = emptyOrderItem;
-                orderCount = emptyOrderCount;
-            }
-            var ambiguousOrder = orderCount > 1;
-            if (orderItem !== null && !ambiguousOrder) {
-                // An OID inside overlapping frames cannot identify one export.
-                for (var frameIndex = 0; frameIndex < frames.length; frameIndex++) {
-                    if (frameIndex !== i && containsItemCenter(frames[frameIndex].bounds, orderItem)) {
-                        ambiguousOrder = true;
-                    }
-                }
-            }
-            if (ambiguousOrder || orderItem === null) {
-                skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                    reason: ambiguousOrder ? "Ambiguous OID / overlapping frames" :
-                        "No OID at export position" });
-                continue;
-            }
-
-            var orderId = getOrderId(orderItem);
-            // OID may be numeric or ASCII letters mixed with numbers. Keep invalid
-            // values out of filenames, but still export the matched work item.
-            if (!/^[A-Z0-9]*\d[A-Z0-9]*$/i.test(orderId)) {
-                orderId = "EmptyOID";
-            }
-            exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number, orderId: orderId });
+            invalidOidLengths += order.lengthRejected;
+            exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
+                orderId: order.value, oidReason: order.reason, oidSource: order.source });
         }
+        endFilenameStep("MATCH_FRAME_ITEMS", stepStarted,
+            "Planned=" + exports.length + " | Skipped=" + skippedFrames.length +
+            " | OIDLength=" + CONFIG.minOidLength + "-" + CONFIG.maxOidLength +
+            " | InvalidOIDLength=" + invalidOidLengths);
         return exports;
     }
 
@@ -1075,12 +1020,49 @@
         return errors;
     }
 
-    function refreshLiveText(doc) {
-        // Transform every live TextFrame once to force Illustrator to recalculate its stroke.
-        var textFrames = doc.textFrames;
-        for (var i = 0; i < textFrames.length; i++) {
-            var textFrame = textFrames[i];
-            var rotated = false;
+    function isNameTextFrame(textFrame) {
+        var item = textFrame.parent;
+        while (item && (item.typename === "GroupItem" || item.typename === "Layer")) {
+            if (item.name === "Name" || item.name === "NAME") {
+                return true;
+            }
+            item = item.parent;
+        }
+        return false;
+    }
+
+    function isVisibleTextFrame(textFrame) {
+        var item = textFrame;
+        while (item && (item.typename === "TextFrame" || item.typename === "GroupItem" ||
+                item.typename === "Layer")) {
+            if (item.typename === "Layer" ? !item.visible : item.hidden) {
+                return false;
+            }
+            item = item.parent;
+        }
+        return true;
+    }
+
+    function rotateLiveText(textFrame) {
+        var ancestors = [];
+        var item = textFrame;
+        while (item && (item.typename === "TextFrame" || item.typename === "GroupItem" ||
+                item.typename === "Layer")) {
+            ancestors.push(item);
+            item = item.parent;
+        }
+        var unlocked = [];
+        var rotated = false;
+        var refreshError = null;
+        var restoreErrors = [];
+        try {
+            // Unlock parents first so the TextFrame itself can be transformed.
+            for (var i = ancestors.length - 1; i >= 0; i--) {
+                if (ancestors[i].locked) {
+                    unlocked.push(ancestors[i]);
+                    ancestors[i].locked = false;
+                }
+            }
             try {
                 textFrame.rotate(180, true, false, false, false);
                 rotated = true;
@@ -1089,12 +1071,64 @@
                     textFrame.rotate(-180, true, false, false, false);
                 }
             }
+        } catch (error) {
+            refreshError = error;
+        } finally {
+            // Restore only locks that were present before this TextFrame.
+            for (var j = unlocked.length - 1; j >= 0; j--) {
+                try {
+                    unlocked[j].locked = true;
+                } catch (restoreError) {
+                    restoreErrors.push(String(restoreError.message || restoreError));
+                }
+            }
+        }
+        if (restoreErrors.length > 0) {
+            throw new Error((refreshError ? String(refreshError.message || refreshError) + " | " : "") +
+                "คืนสถานะล็อกข้อความไม่สำเร็จ: " + restoreErrors.join(" | "));
+        }
+        if (refreshError) {
+            if (!rotated && /target layer cannot be modified/i.test(
+                    String(refreshError.message || refreshError))) {
+                return false;
+            }
+            throw refreshError;
+        }
+        return true;
+    }
+
+    function shouldRefreshLiveText(sku) {
+        var name = String(sku || "").toUpperCase();
+        var prefixes = CONFIG.textRefreshSkuPrefixes;
+        for (var i = 0; i < prefixes.length; i++) {
+            var prefix = String(prefixes[i] || "").replace(/^\s+|\s+$/g, "").toUpperCase();
+            if (prefix && (name === prefix || name.indexOf(prefix + "-") === 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function refreshLiveText(doc) {
+        // Refresh live text only inside a Name/NAME layer or group.
+        var textFrames = doc.textFrames;
+        var skipped = 0;
+        for (var i = 0; i < textFrames.length; i++) {
+            var textFrame = textFrames[i];
+            if (!isNameTextFrame(textFrame)) {
+                continue;
+            }
+            if (!isVisibleTextFrame(textFrame) || !rotateLiveText(textFrame)) {
+                skipped++;
+            }
         }
         app.redraw();
+        return skipped;
     }
 
     // ส่งออกทีละกรอบ โดยเก็บสถานะเอกสารและคืนค่าผ่าน finally เสมอเมื่อเริ่มเปลี่ยนสถานะ
     function exportFrames(doc, frameContainer, frames, folder, date, sku, log, updateStatus) {
+        var stepStarted = beginFilenameStep("SNAPSHOT_EXPORT_STATE");
         var artboard = doc.artboards[CONFIG.exportArtboardIndex];
         // เก็บค่าก่อนแก้เอกสาร เพื่อใช้ทั้งเมื่อส่งออกสำเร็จและเมื่อเกิดข้อผิดพลาด
         var state = {
@@ -1108,6 +1142,8 @@
         for (var layerIndex = 0; layerIndex < doc.layers.length; layerIndex++) {
             collectFrameNamedItems(doc.layers[layerIndex], frameContainer, state.frameItems);
         }
+        endFilenameStep("SNAPSHOT_EXPORT_STATE", stepStarted,
+            "BorderLayers=" + state.borderLayers.length + " | FrameItems=" + state.frameItems.length);
         var options = createExportOptions();
         var exportError = null;
         var restoreErrors = [];
@@ -1116,9 +1152,25 @@
             // JPEG clipping uses the active artboard. Always select the board
             // whose bounds we resize, then restore the user's selection.
             // การตัดขอบ JPG อิง Artboard ที่ active จึงต้องเลือกตัวเดียวกับที่ปรับขอบเขต
+            stepStarted = beginFilenameStep("SELECT_EXPORT_ARTBOARD");
             doc.artboards.setActiveArtboardIndex(CONFIG.exportArtboardIndex);
-            refreshLiveText(doc);
+            endFilenameStep("SELECT_EXPORT_ARTBOARD", stepStarted);
+            stepStarted = beginFilenameStep("REFRESH_LIVE_TEXT");
+            if (shouldRefreshLiveText(sku)) {
+                var skippedText = refreshLiveText(doc);
+                appendLog(log, "TEXT REFRESH | SKU=" + sku + " | Status=ENABLED");
+                if (skippedText > 0) {
+                    appendLog(log, "WARNING | Skipped Name/NAME live text refresh for " + skippedText +
+                        " hidden or unmodifiable TextFrame(s)");
+                }
+                endFilenameStep("REFRESH_LIVE_TEXT", stepStarted,
+                    "Status=ENABLED | SkippedText=" + skippedText);
+            } else {
+                appendLog(log, "TEXT REFRESH | SKU=" + sku + " | Status=SKIPPED");
+                endFilenameStep("REFRESH_LIVE_TEXT", stepStarted, "Status=SKIPPED");
+            }
             // ซ่อน Layer หรือ Group กรอบ เพื่อไม่ให้เส้นกรอบติดไปในภาพที่ส่งออก
+            stepStarted = beginFilenameStep("HIDE_EXPORT_LAYERS");
             setFrameContainerVisibility(frameContainer, false);
             for (var b = 0; b < state.borderLayers.length; b++) {
                 state.borderLayers[b].layer.visible = false;
@@ -1126,8 +1178,15 @@
             for (var f = state.frameItems.length - 1; f >= 0; f--) {
                 setFrameContainerVisibility(state.frameItems[f].item, false);
             }
+            endFilenameStep("HIDE_EXPORT_LAYERS", stepStarted);
             for (var i = 0; i < frames.length; i++) {
+                if (i === 0) {
+                    stepStarted = beginFilenameStep("SHOW_FIRST_EXPORT_STATUS");
+                }
                 updateStatus("Exporting .jpg " + (i + 1) + "/" + frames.length);
+                if (i === 0) {
+                    endFilenameStep("SHOW_FIRST_EXPORT_STATUS", stepStarted);
+                }
                 var orderFolder = ensureOrderFolder(folder, frames[i].orderId);
                 var outputFile = createOutputFile(orderFolder, date, sku, frames[i]);
                 // ย้ายและปรับขนาด Artboard ให้พอดีกับกรอบก่อนส่งออกแต่ละภาพ
@@ -1168,30 +1227,41 @@
     }
 
     function executeJob(doc, folder, log, job, info, updateStatus, currentDate) {
+        var stepStarted = beginFilenameStep("FIND_FRAME_CONTAINER");
         var frameContainer = findFrameContainer(doc);
         if (!frameContainer) {
             throw new Error("ไม่พบ Layer หรือ Group ที่ชื่อ " + CONFIG.frameLayerNames.join(" หรือ ") + " ในไฟล์นี้");
         }
+        endFilenameStep("FIND_FRAME_CONTAINER", stepStarted, "Container=" + frameContainer.name);
 
+        stepStarted = beginFilenameStep("COLLECT_FRAMES");
         var frames = collectFrames(frameContainer);
         if (frames.length === 0) {
             throw new Error("ไม่พบ Rectangle ที่มี Height มากกว่า " + CONFIG.minFrameHeightCm +
                 " cm สำหรับใช้เป็นกรอบใน '" + frameContainer.name + "'");
         }
+        endFilenameStep("COLLECT_FRAMES", stepStarted, "Frames=" + frames.length);
 
+        stepStarted = beginFilenameStep("VALIDATE_JOB");
         var sku = info.identifier;
         if (!sku) {
             throw new Error("\nไม่พบรหัส SKU จากชื่อเอกสารหรือ Variable FN\nตัวอย่าง N012.eps, N017-01-S-01.eps, N017-24-MIX-01.eps หรือ PRE-FLX-0001-01.eps");
         }
         var dateFolderName = validateJobDate(info.date, currentDate, info.datePatternFound);
+        endFilenameStep("VALIDATE_JOB", stepStarted, "SKU=" + sku + " | DateFolder=" + dateFolderName);
         var totalFrames = frames.length;
         var skippedFrames = [];
-        frames = prepareExports(doc, frames, skippedFrames);
+        var warnings = [];
+        stepStarted = beginFilenameStep("MATCH_FRAMES_AND_OID");
+        frames = prepareExports(doc, frames, skippedFrames, warnings);
+        endFilenameStep("MATCH_FRAMES_AND_OID", stepStarted,
+            "Planned=" + frames.length + " | Skipped=" + skippedFrames.length);
         var skipped = totalFrames - frames.length;
         job.total = totalFrames;
         job.planned = frames.length;
         job.skipped = skipped;
         log.skipped += skipped;
+        stepStarted = beginFilenameStep("WRITE_JOB_LOG");
         appendLog(log, "JOB INFO || Source: " + (info.metadataSource || "Document filename") +
             " | FN: " + info.filename + " | DATE: " + (info.date || "-") +
             " | SHOP: " + (info.shop || "-") +
@@ -1199,6 +1269,9 @@
             (info.fileSequence ? " | " + info.fileSequence : "") +
             " || DPI=" + CONFIG.targetDPI + " | JPEG quality=" + CONFIG.jpegQuality +
             " | Frames=" + totalFrames + " | Planned=" + frames.length + " | Skipped=" + skipped);
+        for (var w = 0; w < warnings.length; w++) {
+            appendLog(log, "WARNING | " + warnings[w]);
+        }
         for (var s = 0; s < skippedFrames.length; s++) {
             var entry = skippedFrames[s];
             appendLog(log, "SKIPPED | Frame[" + entry.frame +"]" + " | Work=" +
@@ -1206,9 +1279,24 @@
                 " | Reason=" + entry.reason + " | X=" + entry.bounds[0] +
                 " | Y=" + entry.bounds[1] + " | Bounds=" + entry.bounds.join(","));
         }
+        for (var o = 0; o < frames.length; o++) {
+            if (frames[o].oidReason) {
+                appendLog(log, "WARNING | Frame[" + frames[o].frame + "] | OID=EmptyOID | Reason=" +
+                    frames[o].oidReason);
+            } else if (frames[o].oidSource === "Layer OID") {
+                appendLog(log, "OID FALLBACK | Frame[" + frames[o].frame + "] | Source=Layer OID | OID=" +
+                    frames[o].orderId);
+            }
+        }
+        endFilenameStep("WRITE_JOB_LOG", stepStarted,
+            "Warnings=" + warnings.length + " | Skipped=" + skippedFrames.length);
         if (frames.length > 0) {
+            stepStarted = beginFilenameStep("PREPARE_DATE_FOLDER");
             var dateFolder = ensureDateFolder(folder, dateFolderName);
+            endFilenameStep("PREPARE_DATE_FOLDER", stepStarted);
             exportFrames(doc, frameContainer, frames, dateFolder, info.date, sku, log, updateStatus);
+        } else {
+            startupLog("FILENAME | DONE | Planned=0");
         }
         return frames.length > 0 ? "SUCCESS" : "ALL_SKIPPED";
     }
@@ -1712,7 +1800,10 @@
                 }
                 var jobDate = new Date();
                 info = getJobInfo(doc, jobDate);
+                startupLog("FILENAME | JOB START | FN=" + info.filename + " | Job=" + jobPosition);
+                var filenameStepStarted = beginFilenameStep("SHOW_FILENAME_STATUS");
                 selection.updateStatus(info, jobPosition, "Filename Generating...");
+                endFilenameStep("SHOW_FILENAME_STATUS", filenameStepStarted);
                 jobStatus = executeJob(doc, selection.destination, log, job, info, function (step) {
                     selection.updateStatus(info, jobPosition, step);
                 }, jobDate);

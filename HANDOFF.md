@@ -481,3 +481,83 @@ Batch พยายามทำ Job ถัดไปหลังข้อผิด
 - วิธีแก้: วน `doc.textFrames` ทุกตัว หมุน 180° แล้วหมุนกลับ -180° ก่อนซ่อนกรอบและส่งออก เรียก `app.redraw()` หลังหมุนครบ และคงการ redraw ก่อนแต่ละ JPG; หากหมุนกลับไม่สำเร็จจะแจ้งข้อผิดพลาดแทนการรายงานว่าส่งออกสำเร็จ
 - ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
 - งานค้าง: ใช้สำเนา EPS ที่มี live text พร้อม stroke ตรวจภาพ JPG, ตำแหน่งข้อความ และสถานะเอกสารหลังส่งออกใน Illustrator จริง รวมกรณี TextFrame ที่ล็อกหรือซ่อน
+
+## ข้อผิดพลาด target layer cannot be modified ระหว่างรีเฟรชข้อความ — 2026-11-26
+
+- State / หมวด: การรีเฟรช live text ก่อนส่งออก JPG
+- หลักฐานก่อนแก้: `refreshLiveText()` หมุน `doc.textFrames` ทุกตัวโดยไม่ตรวจสถานะล็อกหรือซ่อนของวัตถุและ Layer/Group แม่; Illustrator อาจปฏิเสธการหมุนด้วยข้อความ `target layer cannot be modified`
+- วิธีแก้: ตรวจสถานะของ TextFrame และ Layer/Group แม่ก่อนหมุน และจับข้อผิดพลาด `target layer cannot be modified` จากการหมุนครั้งแรก ข้ามตัวที่แก้ไม่ได้และบันทึกจำนวนใน session log; ข้อความที่แก้ไขได้ยังหมุนกลับและ redraw ตามเดิม
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ตรวจใน Illustrator ด้วย EPS สำเนาที่มีข้อความบน Layer/Group ที่ล็อกหรือซ่อน ตรวจ warning ใน log, JPG และสถานะล็อก/การมองเห็นหลังส่งออก
+
+## จำกัดการหมุน live text ใน Name/NAME — 2026-11-26
+
+- State / หมวด: ขอบเขตการรีเฟรชข้อความก่อนส่งออก JPG
+- หลักฐานก่อนแก้: `refreshLiveText()` วนและพยายามหมุน `TextFrame` ทุกตัวในเอกสาร รวมข้อความนอก Layer/Group `Name`/`NAME`
+- วิธีแก้: ตรวจ parent chain ของแต่ละ `TextFrame` แล้วหมุนเฉพาะตัวที่อยู่ใต้ Layer หรือ Group ชื่อ `Name`/`NAME`; คงการข้ามข้อความที่แก้ไม่ได้และ `app.redraw()` เมื่อไม่พบข้อความในขอบเขตนี้
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ตรวจใน Illustrator ด้วยไฟล์ที่มีข้อความทั้งภายในและภายนอก Name/NAME รวม nested group, Layer ที่ล็อก และเอกสารที่ไม่มีข้อความใน Name/NAME
+
+## ปลดล็อก Name/NAME ชั่วคราวเพื่อหมุน live text — 2026-11-26
+
+- State / หมวด: การคืนสถานะล็อกของข้อความและ Layer/Group แม่ระหว่างรีเฟรชก่อน JPG
+- หลักฐานก่อนแก้: `refreshLiveText()` ข้าม TextFrame ภายใน `Name`/`NAME` เมื่อวัตถุหรือชั้นแม่ถูกล็อก ทำให้ stroke ของข้อความเหล่านั้นไม่ได้รับการกระตุ้นให้คำนวณใหม่
+- วิธีแก้: เดิน parent chain ของแต่ละ TextFrame ปลดล็อกจากชั้นนอกเข้าชั้นในเฉพาะรายการที่ล็อกอยู่ หมุน 180° และกลับ -180° แล้วคืนล็อกจากชั้นในออกชั้นนอกผ่าน `finally`; ข้อผิดพลาดในการหมุนกลับหรือคืนล็อกจะหยุด export และแสดงรายละเอียด
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ตรวจใน Illustrator ด้วย EPS สำเนาที่มี Name/NAME และ Group ซ้อนที่ล็อก, TextFrame ล็อก, ข้อความซ่อน และการหมุน/คืนล็อกที่ผิดพลาด ตรวจภาพ JPG, log และสถานะล็อกก่อนกับหลังส่งออก
+
+## จับ OID จาก Illustrator Variable ตามกรอบ — 2026-12-04
+
+- State / หมวด: การตรวจชิ้นงานใน `Name`/`NAME` และการจับคู่ OID ก่อนส่งออก
+- หลักฐานก่อนแก้: `prepareExports()` อ่าน OID จาก Layer/Group `OID` หรือ Type ใน Group `N...` และกรอบ 001 มีทางพิเศษจากชื่อ Type; ยังไม่อ่าน Variable `N[ตัวเลข]-OID`/`N[ตัวเลข]_OID`
+- วิธีแก้: คงการตรวจ Name marker เป็นด่านแรก แล้วเลือกค่า `contents` ของ TextFrame ที่ผูกกับ Variable ชื่อรูปแบบดังกล่าวตามจุดกึ่งกลางในกรอบ โดยไม่เทียบเลข `N` กับเลขกรอบ; ค่าไม่พบ ผิดรูป หรือกำกวมส่งออกด้วย `EmptyOID`; Layer/Group `OID` ไม่ใช้จับคู่และบันทึกคำเตือนให้ลบ
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น ชุดทดสอบ `tests/` ไม่มีใน working copy
+- งานค้าง: ตรวจ Variable binding, กรอบซ้อน, ค่า OID ซ้ำ/ว่าง, ชื่อ JPG, คำเตือนใน log และผลภาพจริงใน Illustrator ด้วยไฟล์สำเนา
+
+## จำกัดการหมุนข้อความตาม SKU — 2026-12-04
+
+- State / หมวด: การรีเฟรช live text ก่อนส่งออก JPG
+- หลักฐานก่อนแก้: `exportFrames()` เรียก `refreshLiveText()` สำหรับทุก SKU แม้ปัญหา stroke ที่รายงานเกิดกับกลุ่ม `N017`; หน้าต่างอาจค้างที่ `Filename Generating...` ระหว่างงานเตรียมส่งออกนี้
+- วิธีแก้: เพิ่ม `CONFIG.textRefreshSkuPrefixes` ค่าเริ่มต้น `["N017"]` และตรวจ prefix ตามขอบเขต token ก่อนหมุน TextFrame ใน `Name`/`NAME`; SKU อื่นข้ามการหมุนแต่ยัง redraw ก่อนแต่ละ JPG พร้อมบันทึก `TEXT REFRESH` ใน log
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ส่งออกไฟล์ตัวอย่าง `N017` และ SKU อื่นใน Illustrator ตรวจเวลา ภาพ stroke, log `ENABLED`/`SKIPPED` และสถานะล็อกหลังส่งออก; ลองเพิ่ม prefix ใน CONFIG
+
+## แยกเวลา debug ขั้น Filename Generating — 2026-12-04
+
+- State / หมวด: การวิเคราะห์เวลาตั้งแต่ UI แสดง `Filename Generating...` จนก่อน JPG แรก
+- หลักฐานก่อนแก้: UI ใช้ข้อความเดียวครอบการเลือกกรอบ ตรวจ DATE/SKU จับ OID เขียน log เตรียม Artboard/Layer และรีเฟรชข้อความ จึงไม่รู้ว่าขั้นใดช้า
+- วิธีแก้: บันทึก `FILENAME | BEFORE`/`AFTER` พร้อม `Step` และ `ElapsedMs` ใน debug log เดิม แยกงาน UI, หา/เก็บกรอบ, ตรวจข้อมูล, จับคู่, เขียน log, เตรียมโฟลเดอร์, snapshot, เลือก Artboard, รีเฟรชข้อความ, ซ่อน Layer และอัปเดตสถานะก่อน JPG แรก
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: รันใน Illustrator ด้วย N017 และ SKU อื่น ตรวจ `ElapsedMs`, บรรทัดสุดท้ายเมื่อค้าง และผลกระทบของการเขียน debug log ไปยัง path ที่กำหนด
+
+## Variable OID อ่าน binding ไม่ได้ — 2026-12-04
+
+- State / หมวด: `COLLECT_OID_VARIABLES`; การอ่าน Illustrator Variable ก่อนจับคู่ OID
+- หลักฐานก่อนแก้: debug log ของ `1203-ALL-L007-C-01.eps` หยุดหลัง `FILENAME | BEFORE | Step=COLLECT_OID_VARIABLES` เวลา 15:53:18; session log บันทึก `ERROR | ... | No such element` เวลา 15:53:19 ส่วน `09 Dialog closed` เวลา 15:53:29 เป็นเหตุการณ์หลังข้อผิดพลาด จึงไม่ใช่เวลาอ่าน OID 11 วินาที
+- วิธีแก้: จับข้อผิดพลาดขณะเข้าถึง collection, Variable และวัตถุที่ผูกเป็นรายรายการ บันทึกคำเตือนแล้วอ่านรายการอื่นต่อ; กรอบที่ผ่าน Name marker แต่ไม่มี OID ใช้ `EmptyOID`
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น ไม่ได้รันไฟล์เดิมใน Illustrator
+- งานค้าง: เปิด EPS สำเนาที่เคยผิดพลาด ตรวจ `COLLECT_OID_VARIABLES | AFTER`, คำเตือนใน session log, ชื่อ JPG `EmptyOID` และการจับคู่จาก Variable อื่นที่ยังอ่านได้
+
+## อ่าน OID จาก Layer เมื่อ Variable ไม่ผูกวัตถุ — 2026-12-04
+
+- State / หมวด: การจับคู่ OID ทางสำรองตามตำแหน่งกรอบ
+- หลักฐานก่อนแก้: ไฟล์จริงมี Layer `OID` และ TextFrame ที่แสดงเลข OID แต่ Variable `N[ตัวเลข]-OID` ไม่ได้ผูกกับวัตถุ; โค้ดเดิมจึงเลือก `EmptyOID` แม้มีค่าใน Layer
+- วิธีแก้: หลังผ่าน Name marker ให้ใช้ OID Variable ที่ผูกกับ TextFrame ในกรอบก่อน หากไม่มี candidate จึงเก็บ TextFrame จาก Layer `OID` รวม Group/sublayer และอ่าน `contents` ตามจุดกึ่งกลาง; ค่าซ้ำหรือกรอบซ้อนใช้ `EmptyOID`; บันทึก `OID FALLBACK` เมื่อใช้ค่า Layer และไม่ค้น Group `OID` ทั้งเอกสารเมื่อพบ Layer แล้ว
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ใช้ EPS สำเนาที่ Variable ไม่ผูกวัตถุ, Layer `OID` มีค่าเดียว/หลายค่า/ค่าว่าง, Group ซ้อน และกรอบซ้อน ตรวจชื่อ JPG, log และเวลาของ `COLLECT_OID_LAYER_TEXT` ใน Illustrator จริง
+
+## กำหนดช่วงความยาว OID จาก CONFIG — 2026-12-04
+
+- State / หมวด: การตรวจค่า OID ก่อนตั้งชื่อภาพ และ debug ขั้น `Filename Generating...`
+- หลักฐานก่อนแก้: `findOrderIdAtPosition()` รับอักษรอังกฤษกับตัวเลขที่มีตัวเลขอย่างน้อยหนึ่งตัว แต่ยังไม่จำกัดความยาว จึงยอมรับ OID สั้นหรือยาวเกินช่วงที่ใช้ปัจจุบัน; debug ไม่แสดงช่วงที่ใช้ตรวจ
+- วิธีแก้: เพิ่ม `CONFIG.minOidLength=14` และ `CONFIG.maxOidLength=19` ใช้ตรวจทั้ง TextFrame ที่ผูก Variable และ TextFrame ใน Layer `OID` หลังตัดช่องว่างหัวท้าย; ถ้าไม่มีค่า OID ที่ผ่านจะใช้ `EmptyOID` พร้อมเหตุผลใน session log และเพิ่ม `OIDLength`/`InvalidOIDLength` ใน debug `MATCH_FRAME_ITEMS | AFTER`
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น ยังไม่ได้รันชุดทดสอบหรือส่งออกจริง
+- งานค้าง: ใช้ EPS สำเนาทดสอบค่า 13, 14, 18, 19, 20 ตัวจากทั้งสองแหล่ง รวมศูนย์นำหน้า ค่าไม่ถูกต้องร่วมกับค่าที่ถูกต้อง และการเปลี่ยนช่วงใน CONFIG; ตรวจชื่อ JPG, session log และ debug log ใน Illustrator จริง
+
+## ปรับเวอร์ชันที่สคริปต์แสดงเป็น 1.2.3 — 2026-12-04
+
+- State / หมวด: เลขเวอร์ชันในหน้าต่าง ScriptUI, debug log และ session log
+- หลักฐานก่อนแก้: `version-history.txt` ระบุ `v1.2.3` และผู้ใช้ยืนยันให้ใช้เวอร์ชันนี้ แต่ `CONFIG.uiVersion` ในสคริปต์ยังเป็น `1.2.2`
+- วิธีแก้: เปลี่ยน `CONFIG.uiVersion` เป็น `1.2.3` และปรับตัวอย่างเวอร์ชันใน README ให้ตรงกัน
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: เปิดสคริปต์ใน Illustrator แล้วตรวจชื่อหน้าต่างและบรรทัดเริ่มต้นของ debug/session log ว่าแสดง `1.2.3`

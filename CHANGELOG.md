@@ -7,9 +7,57 @@ an English description and a short Thai summary for everyone on the team.
 
 ## Unreleased / ยังไม่ออกเวอร์ชัน
 
+### Changed / เปลี่ยน
+
+- Set the displayed script version to `1.2.3` in the ScriptUI title, startup debug log and session log.
+  - **ไทย:** ปรับเลขเวอร์ชันที่หน้าต่างและ log แสดงเป็น `1.2.3`
+  - **Validation (2026-12-04):** Not tested; source and diff review only. Illustrator display and log output remain unverified.
+
+- Accept OIDs with 14–19 characters after trimming outer whitespace from both bound Variable TextFrames and the `OID` Layer fallback. Configure the range through `CONFIG.minOidLength` and `CONFIG.maxOidLength`; explain `EmptyOID` caused by length in the session log and count rejected lengths in the `MATCH_FRAME_ITEMS` debug summary.
+  - **ไทย:** รับ OID ยาว 14–19 ตัวจากทั้ง Variable และ Layer `OID` ปรับช่วงได้ใน CONFIG และบันทึกจำนวนที่ความยาวไม่ผ่านใน debug
+  - **Validation (2026-12-04):** Not tested; static source and diff review only. Illustrator matching and JPG output remain unverified.
+
+- Read OIDs from TextFrame contents in the `OID` Layer by frame position when no OID Variable is bound inside that frame. Keep a bound Variable's value first, reject ambiguous Layer matches, record each Layer fallback in the session log, and skip the unused Group search when the Layer exists.
+  - **ไทย:** เมื่อ Variable OID ไม่ผูกวัตถุในกรอบ ให้อ่านข้อความใน Layer `OID` ตามพิกัดกรอบและบันทึกแหล่งที่ใช้
+  - **Validation (2026-12-04):** Not tested; source and diff review only. Illustrator Layer matching and JPG output remain unverified.
+
 ### Fixed / แก้ไข
 
-- Refresh every live text frame by rotating it 180 degrees and back, then redraw before JPG export to update text stroke rendering.
+- Continue reading other OID Variables when Illustrator reports an inaccessible variable or bound item, recording a warning and using `EmptyOID` for eligible frames without another valid match. A real `COLLECT_OID_VARIABLES` run failed with `No such element` before export.
+  - **ไทย:** ข้าม Variable หรือ binding ที่อ่านไม่ได้พร้อมคำเตือน เพื่อให้กรอบที่ผ่านการตรวจยังส่งออกด้วย OID ที่พบหรือ `EmptyOID`
+  - **Validation (2026-12-04):** Not tested; source and diff review only. The supplied logs identify the prior failure; Illustrator rerun remains pending.
+
+### Added / เพิ่ม
+
+- Add elapsed-millisecond debug milestones for the work shown under `Filename Generating...`, from the UI update and frame matching through document setup and live text refresh to the first JPG status update.
+  - **ไทย:** แยกเวลาแต่ละงานย่อยของ `Filename Generating...` ใน debug log เพื่อหาขั้นที่ช้าหรือหยุด
+  - **Validation (2026-12-04):** Not tested; static source and diff review only. Illustrator timing and debug file writes remain unverified.
+
+### Changed / เปลี่ยน
+
+- Run the pre-export Name text rotation only for SKU prefixes listed in `CONFIG.textRefreshSkuPrefixes`, initially `N017`. Match complete hyphen-separated prefixes so other SKUs skip the rotation, and record the decision in the session log.
+  - **ไทย:** หมุนรีเฟรชข้อความเฉพาะ SKU ขึ้นต้นด้วย `N017`; เพิ่ม prefix อื่นใน CONFIG ได้ภายหลัง
+  - **Validation (2026-12-04):** Not tested; static source and diff review only. Illustrator timing, text rendering and lock restoration remain unverified.
+
+- Resolve export OIDs only from Illustrator Variables named `N` plus digits and `-OID` or `_OID`, using the bound TextFrame's position inside each frame. Keep the Name marker gate, export eligible frames with `EmptyOID` when no unique valid variable value exists, and warn when an unused `OID` Layer or Group remains.
+  - **ไทย:** จับ OID จาก Variable ตามตำแหน่งข้อความในกรอบ โดยไม่เทียบเลข `N` กับเลขกรอบ; หากหาไม่ได้ให้ส่งออกด้วย `EmptyOID` และเตือนให้ลบ Layer/Group `OID`
+  - **Validation (2026-12-04):** Not tested; static source and diff review only. Illustrator Variable bindings, JPG output and log messages remain unverified.
+
+### Fixed / แก้ไข
+
+- Temporarily unlock locked `Name`/`NAME` text and its parent groups/layers for the pre-export rotation, then restore each original lock even when rotation fails.
+  - **ไทย:** ปลดล็อกข้อความและชั้นแม่ที่จำเป็นชั่วคราวเพื่อหมุนรีเฟรช แล้วคืนสถานะล็อกเดิมทุกครั้ง
+  - **Validation (2026-11-26):** Not tested; source and diff review only. Illustrator lock restoration and rendering remain unverified.
+
+- Limit the live text rotation refresh to text inside layers or groups named `Name` or `NAME`, including nested groups and layers.
+  - **ไทย:** หมุนรีเฟรชเฉพาะข้อความภายใน Layer/Group `Name` หรือ `NAME` ไม่แตะข้อความในส่วนอื่นของเอกสาร
+  - **Validation (2026-11-26):** Not tested; source and diff review only. Illustrator rendering remains unverified.
+
+- Skip live text on locked or hidden objects and ancestor layers/groups during the pre-export rotation refresh; log the skipped count so Illustrator can continue exporting editable artwork.
+  - **ไทย:** ข้ามข้อความที่แก้ไม่ได้บนวัตถุหรือ Layer/Group ที่ล็อกหรือซ่อน พร้อมบันทึกจำนวนใน log แทนการหยุด export ด้วยข้อผิดพลาด `target layer cannot be modified`
+  - **Validation (2026-11-26):** Not tested; source and diff review only. Illustrator behavior remains unverified.
+
+- Refresh live text frames by rotating them 180 degrees and back, then redraw before JPG export to update text stroke rendering.
   - **ไทย:** กระตุ้นให้ Illustrator คำนวณ stroke ของ live text ใหม่ก่อนส่งออก โดยหมุนข้อความกลับตำแหน่งเดิมและวาดหน้าจอใหม่
   - **Validation (2026-11-26):** Not tested; source and diff review only. Illustrator rendering remains unverified.
 
