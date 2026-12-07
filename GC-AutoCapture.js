@@ -61,9 +61,10 @@
         debugFolderPath: "G:/047-Pearl/Work/Design/SITKA/autoCapture_Debugger",
         // ชื่อและเวอร์ชันที่แสดงบนแถบชื่อหน้าต่าง ScriptUI
         uiTitle: "AutoCapture",
-        uiVersion: "1.2.3",
+        uiVersion: "1.2.4",
         // ชื่อ Layer หรือ Group กรอบ เทียบชื่อเต็มโดยไม่แยกตัวพิมพ์และตัดช่องว่างหัวท้าย
         frameLayerNames: ["CutLine","กรอบ","Layout"],
+        h016VisibleLayerNames: ["FC Frame Layer1", "ART-Template"],
         // ความสูงขั้นต่ำของกรอบเป็นเซนติเมตร (Illustrator API คืนค่า height เป็น points)
         minFrameHeightCm: 0.5,
         // DPI เป้าหมาย: ค่า 72 ให้สเกล 100% หากต้องการภาพละเอียดขึ้นให้ปรับค่านี้
@@ -374,6 +375,7 @@
         var validCount = 0;
         var invalidFormatCount = 0;
         var invalidLengthCount = 0;
+        var emptyCount = 0;
         var overlappingCount = 0;
         for (var i = 0; i < items.length; i++) {
             if (!containsItemCenter(frames[frameIndex].bounds, items[i])) {
@@ -391,7 +393,9 @@
                 continue;
             }
             var value = String(items[i].contents || "").replace(/^\s+|\s+$/g, "");
-            if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value)) {
+            if (value === "") {
+                emptyCount++;
+            } else if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value)) {
                 invalidFormatCount++;
             } else if (value.length < CONFIG.minOidLength || value.length > CONFIG.maxOidLength) {
                 invalidLengthCount++;
@@ -401,16 +405,19 @@
             }
         }
         if (validCount === 1) {
-            return { value: selected, candidateCount: validCount + invalidFormatCount +
-                invalidLengthCount + overlappingCount, lengthRejected: invalidLengthCount };
+            return { value: selected, candidateCount: validCount + emptyCount + invalidFormatCount +
+                invalidLengthCount + overlappingCount, emptyCount: emptyCount, validCount: validCount,
+                lengthRejected: invalidLengthCount };
         }
         if (validCount > 1) {
-            return { value: "EmptyOID", candidateCount: validCount + invalidFormatCount +
-                invalidLengthCount + overlappingCount, lengthRejected: invalidLengthCount,
+            return { value: "EmptyOID", candidateCount: validCount + emptyCount + invalidFormatCount +
+                invalidLengthCount + overlappingCount, emptyCount: emptyCount, validCount: validCount,
+                lengthRejected: invalidLengthCount,
                 reason: "Ambiguous " + source + " at export position" };
         }
-        return { value: "EmptyOID", candidateCount: invalidFormatCount + invalidLengthCount +
-            overlappingCount, lengthRejected: invalidLengthCount,
+        return { value: "EmptyOID", candidateCount: emptyCount + invalidFormatCount + invalidLengthCount +
+            overlappingCount, emptyCount: emptyCount, validCount: validCount,
+            lengthRejected: invalidLengthCount,
             reason: overlappingCount > 0 ? source + " in overlapping frames" :
                 invalidLengthCount > 0 ? "OID length outside " + CONFIG.minOidLength + "-" +
                     CONFIG.maxOidLength + " from " + source : invalidFormatCount > 0 ?
@@ -531,8 +538,9 @@
         }
     }
 
+    // ตรวจสอบ Filename Pattern: DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD
     function isJobDatePattern(dateText) {
-        return /^\d{4}(?:\([A-Z]\)|-\d{2})?$/i.test(dateText || "");
+        return /^\d{4}(?:\([A-Z]\)|\[[A-Z]\]|-\d{2})?$/i.test(dateText || "");
     }
 
     function getJobInfo(doc, currentDate) {
@@ -680,6 +688,7 @@
             }
 
             var order = findOrderIdAtPosition(i, frames, oidItems, "OID variable");
+            var orderSource = "OID variable";
             if (order.candidateCount === 0 && oidLayer) {
                 if (oidLayerItems === null) {
                     var layerStarted = beginFilenameStep("COLLECT_OID_LAYER_TEXT");
@@ -689,11 +698,17 @@
                         "TextFrames=" + oidLayerItems.length);
                 }
                 order = findOrderIdAtPosition(i, frames, oidLayerItems, "Layer OID");
+                orderSource = "Layer OID";
                 if (order.value !== "EmptyOID") {
                     order.source = "Layer OID";
                 }
             }
             invalidOidLengths += order.lengthRejected;
+            if (order.validCount === 0 && order.emptyCount > 0) {
+                skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
+                    reason: "Empty " + orderSource + " at export position" });
+                continue;
+            }
             exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
                 orderId: order.value, oidReason: order.reason, oidSource: order.source });
         }
@@ -714,10 +729,10 @@
 
     function validateJobDate(dateText, currentDate, datePatternFound) {
         if (!datePatternFound) {
-            throw new Error("ไม่พบ DATE แบบ MMDD หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
+            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
         }
         if (!isJobDatePattern(dateText)) {
-            throw new Error("ไม่พบ DATE แบบ MMDD หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
+            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
         }
         var month = Number(dateText.substring(0, 2));
         var day = Number(dateText.substring(2, 4));
@@ -974,6 +989,33 @@
         }
     }
 
+    function addLayerWithParents(layer, states) {
+        if (layer.parent && layer.parent.typename === "Layer") {
+            addLayerWithParents(layer.parent, states);
+        }
+        for (var i = 0; i < states.length; i++) {
+            if (states[i].layer === layer) {
+                return;
+            }
+        }
+        states.push({ layer: layer, visible: layer.visible });
+    }
+
+    function collectH016VisibleLayers(layers, states) {
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            for (var j = 0; j < CONFIG.h016VisibleLayerNames.length; j++) {
+                if (layer.name === CONFIG.h016VisibleLayerNames[j]) {
+                    addLayerWithParents(layer, states);
+                    break;
+                }
+            }
+            if (layer.layers && layer.layers.length > 0) {
+                collectH016VisibleLayers(layer.layers, states);
+            }
+        }
+    }
+
     // คืนสถานะที่เก็บไว้ก่อนส่งออก และส่งรายการข้อผิดพลาดกลับให้ผู้เรียกจัดการ
     function restoreDocumentState(doc, frameContainer, state) {
         var errors = [];
@@ -1003,6 +1045,13 @@
                 setFrameContainerVisibility(state.frameItems[j].item, state.frameItems[j].visible);
             } catch (frameError) {
                 errors.push("Frame name: " + frameError.message);
+            }
+        }
+        for (var k = state.h016VisibleLayers.length - 1; k >= 0; k--) {
+            try {
+                state.h016VisibleLayers[k].layer.visible = state.h016VisibleLayers[k].visible;
+            } catch (h016Error) {
+                errors.push("H016 layer: " + h016Error.message);
             }
         }
         try {
@@ -1136,11 +1185,15 @@
             frameVisible: getFrameContainerVisibility(frameContainer),
             activeArtboardIndex: doc.artboards.getActiveArtboardIndex(),
             borderLayers: [],
-            frameItems: []
+            frameItems: [],
+            h016VisibleLayers: []
         };
         collectBorderLayers(doc.layers, state.borderLayers);
         for (var layerIndex = 0; layerIndex < doc.layers.length; layerIndex++) {
             collectFrameNamedItems(doc.layers[layerIndex], frameContainer, state.frameItems);
+        }
+        if (/^H016(?:-|$)/i.test(sku)) {
+            collectH016VisibleLayers(doc.layers, state.h016VisibleLayers);
         }
         endFilenameStep("SNAPSHOT_EXPORT_STATE", stepStarted,
             "BorderLayers=" + state.borderLayers.length + " | FrameItems=" + state.frameItems.length);
@@ -1177,6 +1230,9 @@
             }
             for (var f = state.frameItems.length - 1; f >= 0; f--) {
                 setFrameContainerVisibility(state.frameItems[f].item, false);
+            }
+            for (var h = 0; h < state.h016VisibleLayers.length; h++) {
+                state.h016VisibleLayers[h].layer.visible = true;
             }
             endFilenameStep("HIDE_EXPORT_LAYERS", stepStarted);
             for (var i = 0; i < frames.length; i++) {

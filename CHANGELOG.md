@@ -9,6 +9,10 @@ an English description and a short Thai summary for everyone on the team.
 
 ### Changed / เปลี่ยน
 
+- Show the exact `FC Frame Layer1` and `ART-Template` layers, including required parent layers, during JPG export for SKU `H016` and its hyphenated variants. Restore their original visibility after success or failure; retain existing visibility rules for other SKUs.
+  - **ไทย:** งาน H016 เปิดสอง Layer ที่กำหนดระหว่างส่งออกและคืนสถานะเดิมเมื่อจบงาน
+  - **Validation (2026-12-07):** Not tested; source and diff review only. Illustrator rendering and visibility restoration remain unverified.
+
 - Set the displayed script version to `1.2.3` in the ScriptUI title, startup debug log and session log.
   - **ไทย:** ปรับเลขเวอร์ชันที่หน้าต่างและ log แสดงเป็น `1.2.3`
   - **Validation (2026-12-04):** Not tested; source and diff review only. Illustrator display and log output remain unverified.
@@ -22,6 +26,14 @@ an English description and a short Thai summary for everyone on the team.
   - **Validation (2026-12-04):** Not tested; source and diff review only. Illustrator Layer matching and JPG output remain unverified.
 
 ### Fixed / แก้ไข
+
+- Accept `MMDD[A]` dates in document filenames and Variable `DATE`, alongside the existing parenthesized shift code. Preserve the original bracketed DATE in JPG names and logs while routing output by its `MMDD`.
+  - **ไทย:** รับวันที่แบบ `1204[M]` และเก็บวงเล็บเหลี่ยมในชื่อภาพกับ log โดยใช้ `1204` สร้างโฟลเดอร์วันที่
+  - **Validation (2026-12-07):** Not tested; source and diff review only. Illustrator parsing and export remain unverified.
+
+- Skip a frame when its bound `N*-OID` TextFrame or `OID` Layer TextFrame has empty contents and no valid OID in that frame. Keep a sole valid OID when empty TextFrames are also present, and log the skipped frame with its original number.
+  - **ไทย:** ข้ามกรอบที่มี OID ว่างและไม่มีค่าใช้ได้ แทนการส่งภาพชื่อ `EmptyOID`; ถ้ามี OID ที่ถูกต้องหนึ่งค่ายังใช้ค่านั้น
+  - **Validation (2026-12-07):** Not tested; source and diff review only. Illustrator export remains unverified.
 
 - Continue reading other OID Variables when Illustrator reports an inaccessible variable or bound item, recording a warning and using `EmptyOID` for eligible frames without another valid match. A real `COLLECT_OID_VARIABLES` run failed with `No such element` before export.
   - **ไทย:** ข้าม Variable หรือ binding ที่อ่านไม่ได้พร้อมคำเตือน เพื่อให้กรอบที่ผ่านการตรวจยังส่งออกด้วย OID ที่พบหรือ `EmptyOID`
