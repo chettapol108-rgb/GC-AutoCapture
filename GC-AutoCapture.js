@@ -63,7 +63,7 @@
         uiTitle: "AutoCapture",
         uiVersion: "1.2.4",
         // ชื่อ Layer หรือ Group กรอบ เทียบชื่อเต็มโดยไม่แยกตัวพิมพ์และตัดช่องว่างหัวท้าย
-        frameLayerNames: ["CutLine","กรอบ","Layout"],
+        frameLayerNames: ["CutLine"],
         h016VisibleLayerNames: ["FC Frame Layer1", "ART-Template"],
         // ความสูงขั้นต่ำของกรอบเป็นเซนติเมตร (Illustrator API คืนค่า height เป็น points)
         minFrameHeightCm: 0.5,
@@ -76,6 +76,7 @@
         // ช่วงจำนวนตัวอักษรของ OID ที่ยอมรับ ปรับได้เมื่อรูปแบบงานเปลี่ยน
         minOidLength: 14,
         maxOidLength: 19,
+        maxOidWorkNumber: 16,
         // ลำดับ Artboard ที่ใช้ส่งออก เริ่มนับจาก 0 และต้องมีอยู่ในเอกสาร
         exportArtboardIndex: 0,
         // ชื่อ Folder ที่ใช้เก็บ JPG และ log จริง หากเลือก Folder อื่นจะสร้าง Folder นี้ภายใน
@@ -86,6 +87,8 @@
         barcodeFontStyle: "Regular",
         // Refresh live Name text only for these SKU prefixes. Add more as needed.
         textRefreshSkuPrefixes: ["N017"],
+        // Explicit redraws apply to these SKU families only; [] disables them.
+        redrawSkuPrefixes: [],
         // ความกว้างของช่อง path ใน ScriptUI
         uiWidth: 520
     };
@@ -305,45 +308,63 @@
 
     function collectOidVariableItems(doc, result, warnings) {
         var variables;
-        var count;
         try {
-            variables = doc.variables || [];
-            count = variables.length;
+            startupLog("OIDVAR | BEFORE | doc.variables");
+            variables = doc.variables;
+            startupLog("OIDVAR | AFTER | doc.variables");
         } catch (countError) {
+            startupLog("OIDVAR | ERROR | collection | " + String(countError.message || countError));
             warnings.push("อ่านรายการ OID Variable ไม่สำเร็จ: " + String(countError.message || countError));
             return;
         }
-        for (var i = 0; i < count; i++) {
+        // Look up both spellings; missing numbers do not end the search.
+        for (var i = 0; i < CONFIG.maxOidWorkNumber * 2; i++) {
             var variable;
-            var name;
+            var name = "N" + (Math.floor(i / 2) + 1) + (i % 2 === 0 ? "_OID" : "-OID");
             try {
-                variable = variables[i];
-                name = String(variable.name || "");
+                startupLog("OIDVAR | BEFORE | getByName | Name=" + name);
+                variable = variables.getByName(name);
+                startupLog("OIDVAR | AFTER | getByName | Name=" + name);
             } catch (variableError) {
-                warnings.push("อ่าน Variable ลำดับ " + i + " ไม่สำเร็จ: " +
+                startupLog("OIDVAR | LOOKUP FAILED | Name=" + name + " | " +
                     String(variableError.message || variableError));
-                continue;
-            }
-            if (!/^N[0-9]+[-_]OID$/.test(name)) {
                 continue;
             }
             var items;
             var itemCount;
             try {
+                startupLog("OIDVAR | BEFORE | variable.pageItems | Index=" + i + " | Name=" + name);
                 items = variable.pageItems || [];
+                startupLog("OIDVAR | AFTER | variable.pageItems; BEFORE | items.length | Index=" + i);
                 itemCount = items.length;
+                startupLog("OIDVAR | AFTER | items.length | Index=" + i + " | Count=" + itemCount);
             } catch (bindingError) {
+                startupLog("OIDVAR | ERROR | binding | Index=" + i + " | " +
+                    String(bindingError.message || bindingError));
                 warnings.push("อ่านวัตถุที่ผูกกับ Variable " + name + " ไม่สำเร็จ: " +
                     String(bindingError.message || bindingError));
                 continue;
             }
             for (var j = 0; j < itemCount; j++) {
                 try {
+                    startupLog("OIDVAR | BEFORE | items[index] | VariableIndex=" + i + " | ItemIndex=" + j);
                     var item = items[j];
-                    if (item.typename === "TextFrame") {
-                        result.push(item);
+                    startupLog("OIDVAR | AFTER | items[index]; BEFORE | item.typename | VariableIndex=" + i + " | ItemIndex=" + j);
+                    var itemType = item.typename;
+                    startupLog("OIDVAR | AFTER | item.typename | VariableIndex=" + i + " | ItemIndex=" + j + " | Type=" + itemType);
+                    if (itemType === "TextFrame") {
+                        var duplicate = false;
+                        for (var existing = 0; existing < result.length; existing++) {
+                            if (result[existing] === item) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) { result.push(item); }
                     }
                 } catch (itemError) {
+                    startupLog("OIDVAR | ERROR | item | VariableIndex=" + i + " | ItemIndex=" + j +
+                        " | " + String(itemError.message || itemError));
                     warnings.push("อ่านวัตถุลำดับ " + j + " ของ Variable " + name +
                         " ไม่สำเร็จ: " + String(itemError.message || itemError));
                 }
@@ -538,9 +559,9 @@
         }
     }
 
-    // ตรวจสอบ Filename Pattern: DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD
+    // ตรวจสอบ Filename Pattern: DATE แบบ MMDD, MMDD(A) หรือ MMDD-DD
     function isJobDatePattern(dateText) {
-        return /^\d{4}(?:\([A-Z]\)|\[[A-Z]\]|-\d{2})?$/i.test(dateText || "");
+        return /^\d{4}(?:\([A-Z]\)|-\d{2})?$/i.test(dateText || "");
     }
 
     function getJobInfo(doc, currentDate) {
@@ -729,10 +750,10 @@
 
     function validateJobDate(dateText, currentDate, datePatternFound) {
         if (!datePatternFound) {
-            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
+            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A) หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
         }
         if (!isJobDatePattern(dateText)) {
-            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A), MMDD[A] หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
+            throw new Error("ไม่พบ DATE แบบ MMDD, MMDD(A) หรือ MMDD-DD จากชื่อเอกสารหรือ Variable: " + (dateText || "-"));
         }
         var month = Number(dateText.substring(0, 2));
         var day = Number(dateText.substring(2, 4));
@@ -749,23 +770,6 @@
                 throw new Error("DATE ช่วงวันที่ไม่ถูกต้อง: " + dateText);
             }
         }
-        return padNumber(year, 4) + dateText.substring(0, 4);
-    }
-
-    function ensureDateFolder(folder, dateName) {
-        // A selected output folder may already be the date folder for this job.
-        if (String(folder.name) === dateName) {
-            return folder;
-        }
-        var destination = new Folder(folder.fsName + "/" + dateName);
-        if (!destination.exists && !destination.create()) {
-            throw new Error("สร้าง Folder สำหรับ DATE: " + dateName + " ไม่สำเร็จ: " +
-                destination.fsName + " " + destination.error);
-        }
-        if (!destination.exists) {
-            throw new Error("ไม่พบ Folder สำหรับ DATE: " + dateName + ": " + destination.fsName);
-        }
-        return destination;
     }
 
     function ensureOrderFolder(folder, orderId) {
@@ -1062,7 +1066,9 @@
         }
         try {
             // ให้หน้าจอ Illustrator แสดงสถานะหลังคืนค่า
-            app.redraw();
+            if (state.redrawEnabled) {
+                app.redraw();
+            }
         } catch (redrawError) {
             errors.push("Redraw: " + redrawError.message);
         }
@@ -1147,8 +1153,11 @@
     }
 
     function shouldRefreshLiveText(sku) {
+        return matchesSkuPrefix(sku, CONFIG.textRefreshSkuPrefixes);
+    }
+
+    function matchesSkuPrefix(sku, prefixes) {
         var name = String(sku || "").toUpperCase();
-        var prefixes = CONFIG.textRefreshSkuPrefixes;
         for (var i = 0; i < prefixes.length; i++) {
             var prefix = String(prefixes[i] || "").replace(/^\s+|\s+$/g, "").toUpperCase();
             if (prefix && (name === prefix || name.indexOf(prefix + "-") === 0)) {
@@ -1158,7 +1167,7 @@
         return false;
     }
 
-    function refreshLiveText(doc) {
+    function refreshLiveText(doc, redrawEnabled) {
         // Refresh live text only inside a Name/NAME layer or group.
         var textFrames = doc.textFrames;
         var skipped = 0;
@@ -1171,7 +1180,9 @@
                 skipped++;
             }
         }
-        app.redraw();
+        if (redrawEnabled) {
+            app.redraw();
+        }
         return skipped;
     }
 
@@ -1184,6 +1195,7 @@
             bounds: copyBounds(artboard.artboardRect),
             frameVisible: getFrameContainerVisibility(frameContainer),
             activeArtboardIndex: doc.artboards.getActiveArtboardIndex(),
+            redrawEnabled: matchesSkuPrefix(sku, CONFIG.redrawSkuPrefixes),
             borderLayers: [],
             frameItems: [],
             h016VisibleLayers: []
@@ -1210,7 +1222,7 @@
             endFilenameStep("SELECT_EXPORT_ARTBOARD", stepStarted);
             stepStarted = beginFilenameStep("REFRESH_LIVE_TEXT");
             if (shouldRefreshLiveText(sku)) {
-                var skippedText = refreshLiveText(doc);
+                var skippedText = refreshLiveText(doc, state.redrawEnabled);
                 appendLog(log, "TEXT REFRESH | SKU=" + sku + " | Status=ENABLED");
                 if (skippedText > 0) {
                     appendLog(log, "WARNING | Skipped Name/NAME live text refresh for " + skippedText +
@@ -1248,7 +1260,9 @@
                 // ย้ายและปรับขนาด Artboard ให้พอดีกับกรอบก่อนส่งออกแต่ละภาพ
                 artboard.artboardRect = frames[i].bounds;
                 // Refresh Illustrator before rendering each frame for export.
-                app.redraw();
+                if (state.redrawEnabled) {
+                    app.redraw();
+                }
                 doc.exportFile(outputFile, ExportType.JPEG, options);
                 frames[i].outputFile = outputFile;
                 log.exported++;
@@ -1303,8 +1317,8 @@
         if (!sku) {
             throw new Error("\nไม่พบรหัส SKU จากชื่อเอกสารหรือ Variable FN\nตัวอย่าง N012.eps, N017-01-S-01.eps, N017-24-MIX-01.eps หรือ PRE-FLX-0001-01.eps");
         }
-        var dateFolderName = validateJobDate(info.date, currentDate, info.datePatternFound);
-        endFilenameStep("VALIDATE_JOB", stepStarted, "SKU=" + sku + " | DateFolder=" + dateFolderName);
+        validateJobDate(info.date, currentDate, info.datePatternFound);
+        endFilenameStep("VALIDATE_JOB", stepStarted, "SKU=" + sku + " | DATE=" + info.date);
         var totalFrames = frames.length;
         var skippedFrames = [];
         var warnings = [];
@@ -1347,10 +1361,7 @@
         endFilenameStep("WRITE_JOB_LOG", stepStarted,
             "Warnings=" + warnings.length + " | Skipped=" + skippedFrames.length);
         if (frames.length > 0) {
-            stepStarted = beginFilenameStep("PREPARE_DATE_FOLDER");
-            var dateFolder = ensureDateFolder(folder, dateFolderName);
-            endFilenameStep("PREPARE_DATE_FOLDER", stepStarted);
-            exportFrames(doc, frameContainer, frames, dateFolder, info.date, sku, log, updateStatus);
+            exportFrames(doc, frameContainer, frames, folder, info.date, sku, log, updateStatus);
         } else {
             startupLog("FILENAME | DONE | Planned=0");
         }

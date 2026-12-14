@@ -9,6 +9,32 @@ an English description and a short Thai summary for everyone on the team.
 
 ### Changed / เปลี่ยน
 
+- Look up OID Variables by exact names from N1 through N16 using both `_OID` and `-OID`, instead of enumerating every document Variable. Configure the upper bound with `maxOidWorkNumber` and deduplicate bound TextFrames.
+  - **ไทย:** ค้นชื่อ OID โดยตรงไม่เกิน N16 และยังอ่านค่าและจับคู่ตามตำแหน่งเดิม
+  - **Validation (2026-12-14):** Not tested; static source and diff review only. Illustrator lookup speed and binding access remain unverified.
+
+### Added / เพิ่ม
+
+- Trace individual Illustrator collection and binding accesses inside `COLLECT_OID_VARIABLES`, including indices and errors, after a user log showed the step did not complete.
+  - **ไทย:** เพิ่ม OIDVAR log เพื่อหาคำสั่งอ่าน Variable ที่ค้าง
+  - **Validation (2026-12-14):** Not tested; static source and diff review only. The native call causing the stall remains unidentified.
+
+### Changed / เปลี่ยน
+
+- Add `CONFIG.redrawSkuPrefixes`, defaulting to `N017`, to gate explicit redraws after text refresh, before each JPG and after document restoration.
+  - **ไทย:** เรียก redraw เฉพาะงานตระกูล N017 ตาม config
+  - **Validation (2026-12-14):** Not tested; static source and diff review only. Rendering and performance in Illustrator remain unverified.
+
+### Changed / เปลี่ยน
+
+- Remove square-bracket DATE support from document filenames and Variable `DATE`. Accept `MMDD`, `MMDD(A)` and `MMDD-DD`; restore matching without spaces around the separators.
+  - **ไทย:** ยกเลิกวันที่แบบ `1204[M]` ตามคำขอ และคงรูปแบบวันที่เดิมที่ใช้วงเล็บกลมหรือช่วงวัน
+  - **Validation (2026-12-12):** Not tested; source and diff review only. Illustrator filename parsing remains unverified.
+
+- Export JPGs and mixed PNGs directly under `<output>/<OID>/`, without creating a DATE folder. Keep DATE validation and DATE in image names and logs; keep session logs under `<output>/logs/sessions/`.
+  - **ไทย:** ส่งภาพลงโฟลเดอร์ OID ใต้ปลายทางโดยตรง ไม่สร้างโฟลเดอร์วันที่ แต่ยังตรวจ DATE และใส่ DATE ในชื่อภาพกับ log
+  - **Validation (2026-12-12):** Not tested; source and diff review only. Illustrator export and folder layout remain unverified.
+
 - Show the exact `FC Frame Layer1` and `ART-Template` layers, including required parent layers, during JPG export for SKU `H016` and its hyphenated variants. Restore their original visibility after success or failure; retain existing visibility rules for other SKUs.
   - **ไทย:** งาน H016 เปิดสอง Layer ที่กำหนดระหว่างส่งออกและคืนสถานะเดิมเมื่อจบงาน
   - **Validation (2026-12-07):** Not tested; source and diff review only. Illustrator rendering and visibility restoration remain unverified.
@@ -26,10 +52,6 @@ an English description and a short Thai summary for everyone on the team.
   - **Validation (2026-12-04):** Not tested; source and diff review only. Illustrator Layer matching and JPG output remain unverified.
 
 ### Fixed / แก้ไข
-
-- Accept `MMDD[A]` dates in document filenames and Variable `DATE`, alongside the existing parenthesized shift code. Preserve the original bracketed DATE in JPG names and logs while routing output by its `MMDD`.
-  - **ไทย:** รับวันที่แบบ `1204[M]` และเก็บวงเล็บเหลี่ยมในชื่อภาพกับ log โดยใช้ `1204` สร้างโฟลเดอร์วันที่
-  - **Validation (2026-12-07):** Not tested; source and diff review only. Illustrator parsing and export remain unverified.
 
 - Skip a frame when its bound `N*-OID` TextFrame or `OID` Layer TextFrame has empty contents and no valid OID in that frame. Keep a sole valid OID when empty TextFrames are also present, and log the skipped frame with its original number.
   - **ไทย:** ข้ามกรอบที่มี OID ว่างและไม่มีค่าใช้ได้ แทนการส่งภาพชื่อ `EmptyOID`; ถ้ามี OID ที่ถูกต้องหนึ่งค่ายังใช้ค่านั้น

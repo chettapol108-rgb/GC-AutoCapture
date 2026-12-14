@@ -1,5 +1,13 @@
 # คลังสมองและ handoff — GC-AutoCapture
 
+## ยกเลิก DATE แบบวงเล็บเหลี่ยม — 2026-12-12
+
+- **State/หมวด:** S2 อ่านชื่อเอกสารและ DATE; ย้อนพฤติกรรมการตรวจรูปแบบวันที่
+- **หลักฐานก่อนแก้:** ผู้ใช้ขอยกเลิกการรองรับ `[]`; รายการก่อนหน้าเพิ่ม `MMDD[A]` ใน `isJobDatePattern()` ข้อความผิดพลาด README และ CHANGELOG
+- **วิธีแก้:** รับเฉพาะ `MMDD`, `MMDD(A)` และ `MMDD-DD` อีกครั้ง พร้อมลบคำอธิบายและกรณีตรวจ `[]` ออกจาก README และรายการ Unreleased ใน CHANGELOG; คงบันทึก handoff เดิมเป็นประวัติ
+- **ผลตรวจจริง:** Not tested; ตรวจ source และ diff เท่านั้น ไม่ได้รันชุดทดสอบหรือ Illustrator
+- **งานค้าง:** ตรวจใน Illustrator ด้วย EPS สำเนาว่า `1204(M)-SP-N003-01.eps` ผ่าน และ `1204[M]-SP-N003-01.eps` ไม่ผ่านเมื่อไม่มี Variable DATE ที่ใช้ได้
+
 ## รับวันที่แบบวงเล็บเหลี่ยมในชื่อ Job — 2026-12-07
 
 - **State/หมวด:** S2 อ่านชื่อเอกสารและ DATE; ตรวจข้อมูลก่อนส่งออก
@@ -53,7 +61,7 @@
 | S2 ตรวจปลายทาง | START ตรวจ source และ destination แล้ว `ensureOutputFolder()` | path ที่เลือกและ path `.AutoCapture` จริง; หากไม่ผ่าน UI แสดงข้อผิดพลาดและยังไม่สร้าง log |
 | S3 เริ่มรอบและเปิด Job | `runSelection()` สร้าง log ใน `logs/sessions`; `RUN START`, `DISCOVERED`, `JOB START`, `BEFORE`/`AFTER` ของ `OPEN_EPS`; UI `Opening EPS...` | path log, โหมด, ลำดับ Job ในชุดที่เลือก, source EPS, เปิดอยู่เดิมหรือเปิดโดยสคริปต์ |
 | S4 ตรวจข้อมูล Job | `getDocumentInfo()`, `executeJob()`, `findFrameContainer()`, `collectFrames()`, `prepareExports()`; UI `Filename Generating...`; log `JOB INFO`, `SKIPPED` | SKU/format/sequence, container กรอบ, จำนวน Frames/Planned/Skipped, เหตุผลและพิกัดของแต่ละกรอบที่ข้าม |
-| S5 ส่งออกภาพ | `exportFrames()` และ `exportMixedGroups()`; UI `Exporting .jpg n/total` หรือ `Exporting mixed .png n/total`; log `EXPORTED`, `MIXED`, `MOVED` หลังแต่ละขั้นสำเร็จ | Frame, Work, OID, bounds, path JPG/PNG, ช่วงกรอบ, path JPG หลังย้าย; ไฟล์อยู่ใต้โฟลเดอร์ `YYYYMMDD/OID` |
+| S5 ส่งออกภาพ | `exportFrames()` และ `exportMixedGroups()`; UI `Exporting .jpg n/total` หรือ `Exporting mixed .png n/total`; log `EXPORTED`, `MIXED`, `MOVED` หลังแต่ละขั้นสำเร็จ | Frame, Work, OID, bounds, path JPG/PNG, ช่วงกรอบ, path JPG หลังย้าย; ไฟล์อยู่ใต้โฟลเดอร์ `OID` ของปลายทาง |
 | S6 คืนสถานะและจบ Job | `finally` เรียก `restoreDocumentState()`; `JOB END` เป็น `SUCCESS`, `ALL_SKIPPED` หรือ `FAILED`; UI `Export Success !` เมื่อ `executeJob()` คืนผล | Artboard bounds/active index และ visibility ที่คืนได้หรือคืนไม่ได้, จำนวน Exported/Skipped/Not exported, การปิด EPS ที่สคริปต์เปิด |
 | S7 จบรอบหรือผิดพลาด | log `RUN END` หรือ `ALERT ERROR`; UI `JOB DONE` หรือ `เกิดข้อผิดพลาด` | จำนวน Job ที่สำเร็จ/ผิดพลาด, path log, first error, ไฟล์ที่ส่งออกสำเร็จก่อนหน้า, เอกสารที่ active หลัง Batch |
 
@@ -585,3 +593,32 @@ Batch พยายามทำ Job ถัดไปหลังข้อผิด
 - วิธีแก้: เปลี่ยน `CONFIG.uiVersion` เป็น `1.2.3` และปรับตัวอย่างเวอร์ชันใน README ให้ตรงกัน
 - ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
 - งานค้าง: เปิดสคริปต์ใน Illustrator แล้วตรวจชื่อหน้าต่างและบรรทัดเริ่มต้นของ debug/session log ว่าแสดง `1.2.3`
+
+## ส่งออกโดยไม่สร้างโฟลเดอร์วันที่ — 2026-12-12
+
+- State / หมวด: S4–S5; การตรวจ DATE และเส้นทาง JPG/PNG
+- หลักฐานก่อนแก้: `executeJob()` เรียก `ensureDateFolder()` แล้วส่งโฟลเดอร์ `YYYYMMDD` ให้ `exportFrames()` ซึ่งสร้างโฟลเดอร์ OID ต่ออีกชั้น; README ระบุ path `<YYYYMMDD>/<OID>/`
+- วิธีแก้: คง `validateJobDate()` สำหรับตรวจ DATE แต่ส่งโฟลเดอร์ปลายทางหลักให้ `exportFrames()` โดยตรง เพื่อให้ JPG และ PNG อยู่ใต้ `<output>/<OID>/`; เอาการสร้างโฟลเดอร์ DATE และ debug step `PREPARE_DATE_FOLDER` ออก ปรับ README และ CHANGELOG ให้ตรงกัน
+- ผลตรวจจริง: ตรวจ source และ diff; Not tested ตามข้อกำหนด repository จึงยังไม่มีผลยืนยันการสร้างไฟล์ใน Illustrator
+- งานค้าง: ใช้สำเนา EPS และโฟลเดอร์ทดสอบแยก ตรวจ Single/Batch ที่มี DATE ต่างกัน, OID เดียวกันข้ามวัน, PNG และ `Individual Image`, log, DATE ที่ไม่ถูกต้อง และการคืนสถานะใน Illustrator จริง
+## จำกัด redraw ตาม SKU — 2026-12-14
+
+- State / หมวด: เตรียม export, ส่งออก JPG และคืนสถานะ
+- หลักฐานก่อนแก้: `app.redraw()` ก่อน JPG ทุกรูปและหลังคืนสถานะทำงานกับทุก SKU; หลัง refresh ข้อความก็เรียก redraw โดยไม่มี config แยก
+- วิธีแก้: เพิ่ม `CONFIG.redrawSkuPrefixes: ["N017"]` และใช้เงื่อนไขเดียวกันกับ redraw ทั้งสามจุด โดยรับ N017 และ N017-...; แยกจาก config refresh ข้อความ
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ตรวจเวลาทำงานและภาพ JPG ใน Illustrator สำหรับ N017 และ SKU อื่น รวมกรณีส่งออกผิดพลาด
+## ค้างใน COLLECT_OID_VARIABLES — 2026-12-14
+
+- State / หมวด: รวบรวม TextFrame จาก Illustrator Variables
+- หลักฐานก่อนแก้: log ผู้ใช้แสดง COLLECT_NAME_MARKERS ใช้ 16 ms ได้ 336 markers แล้วหยุดที่ BEFORE ของ COLLECT_OID_VARIABLES
+- วิธีแก้: เพิ่ม OIDVAR ก่อน/หลังอ่าน collection, length, Variable, name, pageItems และชนิด binding รวม log เมื่อเกิด exception
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น ยังไม่ยืนยันว่าสาเหตุอยู่ที่ API ใด
+- งานค้าง: เรียกกับไฟล์เดิมและดู OIDVAR ล่าสุด; การเขียน log ละเอียดบน G: อาจเพิ่มเวลา จึงยังใช้เทียบประสิทธิภาพตรง ๆ ไม่ได้
+## ค้น OID ด้วยชื่อเต็ม N1–N16 — 2026-12-14
+
+- State / หมวด: COLLECT_OID_VARIABLES
+- หลักฐานก่อนแก้: ผู้ใช้กำหนดจำนวนชิ้นงานสูงสุด 16 และชื่อ Variable สองแบบ; โค้ดเดิมไล่ collection ทั้งหมด
+- วิธีแก้: ใช้ getByName กับชื่อเต็มทั้งสองแบบจนถึง CONFIG.maxOidWorkNumber (16), ข้ามชื่อที่ค้นไม่ได้ และไม่เก็บ TextFrame เดิมซ้ำ
+- ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
+- งานค้าง: ตรวจความเร็ว lookup และ variable.pageItems ใน Illustrator รวมชื่อที่หาย ชื่อแบบขีดกลาง และกรณีมีทั้งสองชื่อ
