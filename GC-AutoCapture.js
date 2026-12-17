@@ -9,8 +9,8 @@
  * ดูวิธีตั้งค่า แนวทางพัฒนาต่อ และรายการตรวจสอบก่อนส่งต่องานได้ที่ README.md
  */
 (function () {
-    // Buffer events if the configured debug folder cannot be written immediately.
-    var startupLogFile = null;
+    // Retain history so destinations added after START receive startup events too.
+    var startupLogFiles = [];
     var startupLogTime = new Date();
     var startupLogLines = [];
     function startupLog(message) {
@@ -25,31 +25,68 @@
 
     function endFilenameStep(step, started, detail) {
         startupLog("FILENAME | AFTER | Step=" + step +
-            " | ElapsedMs=" + (new Date().getTime() - started) +
+            " | " + formatElapsedDuration(new Date().getTime() - started) +
             (detail ? " | " + detail : ""));
     }
 
-    function flushStartupLog() {
-        if (!startupLogFile || startupLogLines.length === 0) { return; }
-        try {
-            var file = startupLogFile;
-            file.encoding = "UTF-8";
-            if (file.open("a")) {
-                while (startupLogLines.length > 0) {
-                    if (!file.writeln(startupLogLines[0])) { break; }
-                    startupLogLines.shift();
-                }
-                file.close();
-            }
-        } catch (logError) {}
+    function formatElapsedDuration(elapsed) {
+        return "ElapsedSec=" + (elapsed / 1000).toFixed(3) +
+            (elapsed > CONFIG.slowStepThresholdMs ? " | ***" : "");
     }
 
-    function setStartupLogFolder(path) {
+    function flushStartupLog() {
+        for (var i = 0; i < startupLogFiles.length; i++) {
+            var target = startupLogFiles[i];
+            if (!target.active || target.nextLine >= startupLogLines.length) { continue; }
+            try {
+                var file = target.file;
+                file.encoding = "UTF-8";
+                if (file.open("a")) {
+                    try {
+                        while (target.nextLine < startupLogLines.length) {
+                            if (!file.writeln(startupLogLines[target.nextLine])) { break; }
+                            target.nextLine++;
+                        }
+                    } finally {
+                        file.close();
+                    }
+                }
+            } catch (logError) {}
+        }
+    }
+
+    function setStartupLogFolders(destination) {
+        var paths = CONFIG.debugFolderPath;
+        if (typeof paths === "string") { paths = [paths]; }
+        for (var j = 0; j < startupLogFiles.length; j++) {
+            if (startupLogFiles[j].outputRelative) { startupLogFiles[j].active = false; }
+        }
+        for (var i = 0; i < paths.length; i++) {
+            var path = paths[i];
+            if (!path) { continue; }
+            var outputRelative = !/^([A-Za-z]:[\\\/]|[\\\/])/.test(path);
+            if (outputRelative) {
+                if (!destination) { continue; }
+                path = destination.fsName + "/" + path;
+            }
+            setStartupLogFolder(path, outputRelative);
+        }
+    }
+
+    function setStartupLogFolder(path, outputRelative) {
         try {
             var debugFolder = new Folder(path);
             if (!debugFolder.exists && !debugFolder.create()) { return; }
-            startupLogFile = new File(debugFolder.fsName + "/AutoCapture_Debug_" +
+            var file = new File(debugFolder.fsName + "/AutoCapture_Debug_" +
                 formatDateTime(startupLogTime, true) + ".log");
+            for (var i = 0; i < startupLogFiles.length; i++) {
+                if (startupLogFiles[i].file.fsName.toLowerCase() === file.fsName.toLowerCase()) {
+                    startupLogFiles[i].active = true;
+                    flushStartupLog();
+                    return;
+                }
+            }
+            startupLogFiles.push({ file: file, nextLine: 0, active: true, outputRelative: outputRelative });
             flushStartupLog();
         } catch (logError) {}
     }
@@ -57,11 +94,16 @@
     // Change project defaults here. Illustrator uses 72 points per inch.
     // รวมค่าที่นักพัฒนาปรับได้ไว้ที่นี่ โดย Illustrator ใช้หน่วยพื้นฐาน 72 points ต่อหนึ่งนิ้ว
     var CONFIG = {
-        // Fixed destination for diagnostics before the output folder is selected.
-        debugFolderPath: "G:/047-Pearl/Work/Design/SITKA/autoCapture_Debugger",
+        // Flag debug durations strictly above this threshold; display seconds.
+        slowStepThresholdMs: 1000,
+        // Absolute paths start immediately; relative paths resolve under output after START.
+        debugFolderPath: ["G:/047-Pearl/Work/Design/SITKA/autoCapture_Debugger", "logs/debugs"],
         // ชื่อและเวอร์ชันที่แสดงบนแถบชื่อหน้าต่าง ScriptUI
         uiTitle: "AutoCapture",
-        uiVersion: "1.2.4",
+        uiVersion: "1.3.0",
+        // Approximate viewport height in rows; native TreeView controls scrolling.
+        previewVisibleRows: 8,
+        fitArtboardBeforeExport: true,
         // ชื่อ Layer หรือ Group กรอบ เทียบชื่อเต็มโดยไม่แยกตัวพิมพ์และตัดช่องว่างหัวท้าย
         frameLayerNames: ["CutLine"],
         h016VisibleLayerNames: ["FC Frame Layer1", "ART-Template"],
@@ -76,13 +118,12 @@
         // ช่วงจำนวนตัวอักษรของ OID ที่ยอมรับ ปรับได้เมื่อรูปแบบงานเปลี่ยน
         minOidLength: 14,
         maxOidLength: 19,
-        maxOidWorkNumber: 16,
         // ลำดับ Artboard ที่ใช้ส่งออก เริ่มนับจาก 0 และต้องมีอยู่ในเอกสาร
         exportArtboardIndex: 0,
         // ชื่อ Folder ที่ใช้เก็บ JPG และ log จริง หากเลือก Folder อื่นจะสร้าง Folder นี้ภายใน
         // outputFolderName: ".AutoCapture",
         outputFolderName: "",
-        // Font required for Type markers whose object names end in -BC or _BC.
+        // Font required when decoding the matching -BC / _BC TextFrame in a work group.
         barcodeFontFamily: "Libre Barcode 128 Text",
         barcodeFontStyle: "Regular",
         // Refresh live Name text only for these SKU prefixes. Add more as needed.
@@ -93,7 +134,7 @@
         uiWidth: 520
     };
 
-    setStartupLogFolder(CONFIG.debugFolderPath);
+    setStartupLogFolders(null);
     startupLog("01 Script started | " + CONFIG.uiTitle + " Version " + CONFIG.uiVersion);
 
     function normalizeFrameContainerName(name) {
@@ -242,208 +283,17 @@
         return options;
     }
 
-    function findNamedLayer(layers, name, alternateName) {
+    function findNamedLayer(layers, name) {
         for (var i = 0; i < layers.length; i++) {
-            if (layers[i].name === name || (alternateName && layers[i].name === alternateName)) {
+            if (layers[i].name === name) {
                 return layers[i];
             }
-            var nested = findNamedLayer(layers[i].layers || [], name, alternateName);
+            var nested = findNamedLayer(layers[i].layers || [], name);
             if (nested) {
                 return nested;
             }
         }
         return null;
-    }
-
-    // Walk stacking order from top to bottom, including grouped Type objects.
-    function collectNameMarkers(container, result) {
-        var items = container.pageItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            if (item.parent && item.parent !== container) {
-                continue;
-            }
-            if (item.typename === "TextFrame") {
-                result.push(item);
-            } else if (item.typename === "GroupItem") {
-                // A named group can mark outlined artwork; still inspect nested Type objects.
-                if (String(item.name || "").replace(/^\s+|\s+$/g, "") !== "") {
-                    result.push(item);
-                }
-                collectNameMarkers(item, result);
-            }
-        }
-        var layers = container.layers || [];
-        for (var j = 0; j < layers.length; j++) {
-            collectNameMarkers(layers[j], result);
-        }
-    }
-
-    function findNamedGroup(container, name) {
-        var items = container.pageItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            if (item.parent && item.parent !== container) {
-                continue;
-            }
-            if (item.typename === "GroupItem") {
-                if (item.name === name) {
-                    return item;
-                }
-                var nested = findNamedGroup(item, name);
-                if (nested) {
-                    return nested;
-                }
-            }
-        }
-        var layers = container.layers || [];
-        for (var j = 0; j < layers.length; j++) {
-            var nestedLayer = findNamedGroup(layers[j], name);
-            if (nestedLayer) {
-                return nestedLayer;
-            }
-        }
-        return null;
-    }
-
-    function collectOidVariableItems(doc, result, warnings) {
-        var variables;
-        try {
-            startupLog("OIDVAR | BEFORE | doc.variables");
-            variables = doc.variables;
-            startupLog("OIDVAR | AFTER | doc.variables");
-        } catch (countError) {
-            startupLog("OIDVAR | ERROR | collection | " + String(countError.message || countError));
-            warnings.push("อ่านรายการ OID Variable ไม่สำเร็จ: " + String(countError.message || countError));
-            return;
-        }
-        // Look up both spellings; missing numbers do not end the search.
-        for (var i = 0; i < CONFIG.maxOidWorkNumber * 2; i++) {
-            var variable;
-            var name = "N" + (Math.floor(i / 2) + 1) + (i % 2 === 0 ? "_OID" : "-OID");
-            try {
-                startupLog("OIDVAR | BEFORE | getByName | Name=" + name);
-                variable = variables.getByName(name);
-                startupLog("OIDVAR | AFTER | getByName | Name=" + name);
-            } catch (variableError) {
-                startupLog("OIDVAR | LOOKUP FAILED | Name=" + name + " | " +
-                    String(variableError.message || variableError));
-                continue;
-            }
-            var items;
-            var itemCount;
-            try {
-                startupLog("OIDVAR | BEFORE | variable.pageItems | Index=" + i + " | Name=" + name);
-                items = variable.pageItems || [];
-                startupLog("OIDVAR | AFTER | variable.pageItems; BEFORE | items.length | Index=" + i);
-                itemCount = items.length;
-                startupLog("OIDVAR | AFTER | items.length | Index=" + i + " | Count=" + itemCount);
-            } catch (bindingError) {
-                startupLog("OIDVAR | ERROR | binding | Index=" + i + " | " +
-                    String(bindingError.message || bindingError));
-                warnings.push("อ่านวัตถุที่ผูกกับ Variable " + name + " ไม่สำเร็จ: " +
-                    String(bindingError.message || bindingError));
-                continue;
-            }
-            for (var j = 0; j < itemCount; j++) {
-                try {
-                    startupLog("OIDVAR | BEFORE | items[index] | VariableIndex=" + i + " | ItemIndex=" + j);
-                    var item = items[j];
-                    startupLog("OIDVAR | AFTER | items[index]; BEFORE | item.typename | VariableIndex=" + i + " | ItemIndex=" + j);
-                    var itemType = item.typename;
-                    startupLog("OIDVAR | AFTER | item.typename | VariableIndex=" + i + " | ItemIndex=" + j + " | Type=" + itemType);
-                    if (itemType === "TextFrame") {
-                        var duplicate = false;
-                        for (var existing = 0; existing < result.length; existing++) {
-                            if (result[existing] === item) {
-                                duplicate = true;
-                                break;
-                            }
-                        }
-                        if (!duplicate) { result.push(item); }
-                    }
-                } catch (itemError) {
-                    startupLog("OIDVAR | ERROR | item | VariableIndex=" + i + " | ItemIndex=" + j +
-                        " | " + String(itemError.message || itemError));
-                    warnings.push("อ่านวัตถุลำดับ " + j + " ของ Variable " + name +
-                        " ไม่สำเร็จ: " + String(itemError.message || itemError));
-                }
-            }
-        }
-    }
-
-    function collectOidLayerTextFrames(container, result) {
-        var items = container.pageItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var item = items[i];
-            if (item.parent && item.parent !== container) {
-                continue;
-            }
-            if (item.typename === "TextFrame") {
-                result.push(item);
-            } else if (item.typename === "GroupItem") {
-                collectOidLayerTextFrames(item, result);
-            }
-        }
-        var layers = container.layers || [];
-        for (var j = 0; j < layers.length; j++) {
-            collectOidLayerTextFrames(layers[j], result);
-        }
-    }
-
-    function findOrderIdAtPosition(frameIndex, frames, items, source) {
-        var selected = "";
-        var validCount = 0;
-        var invalidFormatCount = 0;
-        var invalidLengthCount = 0;
-        var emptyCount = 0;
-        var overlappingCount = 0;
-        for (var i = 0; i < items.length; i++) {
-            if (!containsItemCenter(frames[frameIndex].bounds, items[i])) {
-                continue;
-            }
-            var overlapping = false;
-            for (var j = 0; j < frames.length; j++) {
-                if (j !== frameIndex && containsItemCenter(frames[j].bounds, items[i])) {
-                    overlapping = true;
-                    break;
-                }
-            }
-            if (overlapping) {
-                overlappingCount++;
-                continue;
-            }
-            var value = String(items[i].contents || "").replace(/^\s+|\s+$/g, "");
-            if (value === "") {
-                emptyCount++;
-            } else if (!/^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value)) {
-                invalidFormatCount++;
-            } else if (value.length < CONFIG.minOidLength || value.length > CONFIG.maxOidLength) {
-                invalidLengthCount++;
-            } else {
-                selected = value;
-                validCount++;
-            }
-        }
-        if (validCount === 1) {
-            return { value: selected, candidateCount: validCount + emptyCount + invalidFormatCount +
-                invalidLengthCount + overlappingCount, emptyCount: emptyCount, validCount: validCount,
-                lengthRejected: invalidLengthCount };
-        }
-        if (validCount > 1) {
-            return { value: "EmptyOID", candidateCount: validCount + emptyCount + invalidFormatCount +
-                invalidLengthCount + overlappingCount, emptyCount: emptyCount, validCount: validCount,
-                lengthRejected: invalidLengthCount,
-                reason: "Ambiguous " + source + " at export position" };
-        }
-        return { value: "EmptyOID", candidateCount: emptyCount + invalidFormatCount + invalidLengthCount +
-            overlappingCount, emptyCount: emptyCount, validCount: validCount,
-            lengthRejected: invalidLengthCount,
-            reason: overlappingCount > 0 ? source + " in overlapping frames" :
-                invalidLengthCount > 0 ? "OID length outside " + CONFIG.minOidLength + "-" +
-                    CONFIG.maxOidLength + " from " + source : invalidFormatCount > 0 ?
-                "Invalid or empty " + source + " at export position" :
-                "No " + source + " at export position" };
     }
 
     function getSku(documentName) {
@@ -607,12 +457,97 @@
         return info;
     }
 
-    function containsItemCenter(bounds, item) {
-        var itemBounds = item.geometricBounds;
-        var x = (itemBounds[0] + itemBounds[2]) / 2;
-        var y = (itemBounds[1] + itemBounds[3]) / 2;
-        // Shared edges belong to the frame on the right / below.
-        return x >= bounds[0] && x < bounds[2] && y <= bounds[1] && y > bounds[3];
+    // Decode core used by the matching barcode OID source in each work group.
+    // Decode encoded TextFrame.contents, not barcode pixels or outlined paths.
+    // Glyph mapping: https://github.com/graphicore/librebarcode/blob/master/app/lib/code128Encoder/encoder.mjs
+    function decodeLibre128(raw) {
+        var symbols = [];
+        var i, code, value;
+        if (typeof raw !== "string" || raw.length < 4) {
+            throw new Error("Start, data, checksum and Stop are required.");
+        }
+        // Do not trim: a space is symbol 0 and may be data or the checksum.
+        for (i = 0; i < raw.length; i++) {
+            code = raw.charCodeAt(i);
+            if (code >= 32 && code <= 126) {
+                value = code - 32;
+            } else if (code === 194) {
+                value = 0;
+            } else if (code >= 195 && code <= 206) {
+                value = code - 100;
+            } else {
+                throw new Error("Unknown Libre glyph U+" +
+                    ("0000" + code.toString(16).toUpperCase()).slice(-4) +
+                    " at character " + (i + 1));
+            }
+            symbols.push(value);
+        }
+        if (symbols[0] < 103 || symbols[0] > 105) {
+            throw new Error("Missing Start A/B/C.");
+        }
+        if (symbols[symbols.length - 1] !== 106) {
+            throw new Error("Missing Stop symbol.");
+        }
+        var sum = symbols[0];
+        for (i = 1; i < symbols.length - 2; i++) {
+            if (symbols[i] > 102) {
+                throw new Error("Unexpected Start/Stop inside data.");
+            }
+            sum = (sum + symbols[i] * i) % 103;
+        }
+        var actual = symbols[symbols.length - 2];
+        if (actual !== sum % 103) {
+            throw new Error("Checksum FAIL: expected " + (sum % 103) + ", found " + actual);
+        }
+        var set = symbols[0] === 103 ? "A" : (symbols[0] === 104 ? "B" : "C");
+        var startSet = set;
+        var trace = [set];
+        var out = "";
+        var shifted = false;
+        for (i = 1; i < symbols.length - 2; i++) {
+            value = symbols[i];
+            if (shifted) {
+                if (value > 95) {
+                    throw new Error("SHIFT must be followed by an A/B data symbol.");
+                }
+                var usedSet = set === "A" ? "B" : "A";
+                out += String.fromCharCode(usedSet === "A" ?
+                    (value < 64 ? value + 32 : value - 64) : value + 32);
+                shifted = false;
+            } else if (set === "C") {
+                if (value <= 99) {
+                    out += (value < 10 ? "0" : "") + value;
+                } else if (value === 100 || value === 101) {
+                    set = value === 100 ? "B" : "A";
+                    trace.push(set);
+                } else if (value === 102) {
+                    out += String.fromCharCode(29);
+                }
+            } else if (value <= 95) {
+                out += String.fromCharCode(set === "A" ?
+                    (value < 64 ? value + 32 : value - 64) : value + 32);
+            } else if (value === 99) {
+                set = "C";
+                trace.push(set);
+            } else if ((set === "A" && value === 100) || (set === "B" && value === 101)) {
+                set = set === "A" ? "B" : "A";
+                trace.push(set);
+            } else if (value === 98) {
+                shifted = true;
+                trace.push("SHIFT");
+            } else if (value === 102) {
+                out += String.fromCharCode(29);
+            } else if (value === 96 || value === 97) {
+                throw new Error("FNC2/FNC3 are not supported.");
+            } else {
+                throw new Error("FNC4 extended bytes are not supported.");
+            }
+        }
+        if (shifted) {
+            throw new Error("SHIFT without a following data symbol.");
+        }
+        return { text: out, checksum: actual, startSet: startSet,
+            trace: trace.join(" > "), symbols: symbols };
     }
 
     function hasRequiredBarcodeFont(item) {
@@ -636,107 +571,183 @@
         return true;
     }
 
-    function prepareExports(doc, frames, skippedFrames, warnings) {
-        var stepStarted = beginFilenameStep("FIND_MATCH_SOURCES");
-        var nameLayer = findNamedLayer(doc.layers, "Name", "NAME");
-        var oidLayer = findNamedLayer(doc.layers, "OID");
-        var oidGroup = null;
-        var names = [];
-        var oidItems = [];
-        var oidLayerItems = null;
-        var invalidOidLengths = 0;
-        var exports = [];
-        skippedFrames = skippedFrames || [];
-        warnings = warnings || [];
-        if (!oidLayer) {
-            for (var groupIndex = 0; groupIndex < doc.layers.length; groupIndex++) {
-                oidGroup = findNamedGroup(doc.layers[groupIndex], "OID");
-                if (oidGroup) {
-                    break;
+    // Entry point for TextFrames named with -BC / _BC, case-insensitively.
+    // Return decoded data without changing contents; callers must handle errors.
+    function decodeBarcodeTextFrame(item) {
+        if (!item || item.typename !== "TextFrame" || !/[-_]bc$/i.test(String(item.name || ""))) {
+            throw new Error("Barcode decoder requires a TextFrame named with -BC or _BC.");
+        }
+        if (!hasRequiredBarcodeFont(item)) {
+            throw new Error("Barcode decoder requires " + CONFIG.barcodeFontFamily + " " +
+                CONFIG.barcodeFontStyle + " on every character.");
+        }
+        return decodeLibre128(item.contents);
+    }
+
+    // Traverse Name once. Nested N groups own their own text; duplicate names stay separate records.
+    function collectNameWorkGroups(container, groups, owner) {
+        var items = container.pageItems || [];
+        var count = items.length;
+        for (var i = 0; i < count; i++) {
+            var item = items[i];
+            var parent = item.parent;
+            if (parent && parent !== container) { continue; }
+            var type = item.typename;
+            if (type === "GroupItem") {
+                var name = String(item.name || "");
+                var nextOwner = owner;
+                if (/^N[0-9]+$/.test(name)) {
+                    nextOwner = { name: name, textCount: 0, texts: [], anchors: [], barcodes: [] };
+                    groups.push(nextOwner);
+                }
+                collectNameWorkGroups(item, groups, nextOwner);
+            } else if (type === "TextFrame" && owner) {
+                owner.textCount++;
+                var textName = String(item.name || "").toUpperCase();
+                if (owner.anchors.length === 0 &&
+                        (textName === owner.name + "-A1" || textName === owner.name + "_A1")) {
+                    // Retain the first matching A1 in traversal order only.
+                    owner.anchors.push(item);
+                }
+                if (/[-_]BC$/.test(textName)) {
+                    if (textName === owner.name + "-BC" || textName === owner.name + "_BC") {
+                        owner.barcodes.push(item);
+                    }
+                } else {
+                    owner.texts.push(item);
                 }
             }
         }
-        if (oidGroup) {
-            warnings.push("พบ Group OID กรุณาลบออก");
+        var layers = container.layers || [];
+        var layerCount = layers.length;
+        for (var j = 0; j < layerCount; j++) {
+            collectNameWorkGroups(layers[j], groups, owner);
         }
-        endFilenameStep("FIND_MATCH_SOURCES", stepStarted,
-            "NameLayer=" + (nameLayer ? nameLayer.name : "-") +
-            " | OIDLayer=" + (oidLayer ? "YES" : "NO") +
-            " | OIDGroup=" + (oidGroup ? "YES" : "NO"));
+    }
+
+    function matchWorkGroupFrames(group, frames) {
+        var indexes = [];
+        if (group.anchors.length === 0) {
+            return { indexes: indexes, reason: "Missing matching A1 TextFrame" };
+        }
+        var reason = "";
+        try {
+            // Later A1 positions are intentionally not read or cross-checked.
+            var bounds = group.anchors[0].geometricBounds;
+            var x = (bounds[0] + bounds[2]) / 2;
+            var y = (bounds[1] + bounds[3]) / 2;
+            if (!isFiniteNumber(x) || !isFiniteNumber(y)) {
+                throw new Error("Invalid geometricBounds");
+            }
+            for (var f = 0; f < frames.length; f++) {
+                var frame = frames[f].bounds;
+                if (x >= frame[0] && x < frame[2] && y <= frame[1] && y > frame[3]) {
+                    indexes.push(f);
+                }
+            }
+            if (indexes.length === 0) { reason = "A1 center outside all export frames"; }
+            else if (indexes.length > 1) { reason = "A1 center in overlapping frames"; }
+        } catch (boundsError) {
+            reason = "Cannot read A1 position: " + String(boundsError.message || boundsError);
+        }
+        return { indexes: indexes, reason: reason };
+    }
+
+    function isValidOrderId(value) {
+        return value.length >= CONFIG.minOidLength && value.length <= CONFIG.maxOidLength &&
+            /^[A-Z0-9]*[0-9][A-Z0-9]*$/i.test(value);
+    }
+
+    function addUniqueOrderId(values, value) {
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] === value) { return; }
+        }
+        values.push(value);
+    }
+
+    function resolveWorkGroupOrderId(group) {
+        var values = [];
+        for (var i = 0; i < group.texts.length; i++) {
+            var value = String(group.texts[i].contents || "").replace(/^\s+|\s+$/g, "");
+            if (isValidOrderId(value)) { addUniqueOrderId(values, value); }
+        }
+        if (values.length > 1) { return { reason: "Conflicting OID contents in group" }; }
+        if (values.length === 1) { return { value: values[0], source: "Group contents" }; }
+        if (group.barcodes.length === 0) { return { reason: "No valid OID contents or matching BC TextFrame" }; }
+        for (var b = 0; b < group.barcodes.length; b++) {
+            var decoded = decodeBarcodeTextFrame(group.barcodes[b]);
+            if (!isValidOrderId(decoded.text)) {
+                return { reason: "Decoded OID format or length outside configured rules" };
+            }
+            addUniqueOrderId(values, decoded.text);
+        }
+        if (values.length > 1) { return { reason: "Conflicting decoded OIDs in group" }; }
+        return { value: values[0], source: "Group barcode decode" };
+    }
+
+    function prepareExports(doc, frames, skippedFrames, warnings) {
+        skippedFrames = skippedFrames || [];
+        warnings = warnings || [];
+        var stepStarted = beginFilenameStep("FIND_MATCH_SOURCES");
+        var nameLayer = findNamedLayer(doc.layers, "Name");
+        endFilenameStep("FIND_MATCH_SOURCES", stepStarted, "NameLayer=" + (nameLayer ? "YES" : "NO"));
+        var exports = [];
         if (!nameLayer) {
             for (var missing = 0; missing < frames.length; missing++) {
                 skippedFrames.push({ bounds: frames[missing].bounds, frame: missing + 1,
-                    reason: "Missing layer: Name" });
+                    number: missing + 1, reason: "Missing layer: Name (exact name required)" });
             }
             return exports;
         }
-        stepStarted = beginFilenameStep("COLLECT_NAME_MARKERS");
-        collectNameMarkers(nameLayer, names);
-        endFilenameStep("COLLECT_NAME_MARKERS", stepStarted, "Markers=" + names.length);
-        stepStarted = beginFilenameStep("COLLECT_OID_VARIABLES");
-        collectOidVariableItems(doc, oidItems, warnings);
-        endFilenameStep("COLLECT_OID_VARIABLES", stepStarted,
-            "TextFrames=" + oidItems.length + " | Warnings=" + warnings.length);
+        stepStarted = beginFilenameStep("COLLECT_NAME_WORK_GROUPS");
+        var groups = [];
+        collectNameWorkGroups(nameLayer, groups, null);
+        endFilenameStep("COLLECT_NAME_WORK_GROUPS", stepStarted, "Groups=" + groups.length);
+
+        stepStarted = beginFilenameStep("MAP_GROUP_A1");
+        var routes = [];
+        for (var f = 0; f < frames.length; f++) { routes.push([]); }
+        var active = 0;
+        for (var g = 0; g < groups.length; g++) {
+            var group = groups[g];
+            if (group.textCount === 0) { continue; }
+            active++;
+            var match = matchWorkGroupFrames(group, frames);
+            if (match.reason) {
+                warnings.push("GROUP SKIPPED | Group=" + group.name + " | Reason=" + match.reason);
+            }
+            for (var m = 0; m < match.indexes.length; m++) {
+                routes[match.indexes[m]].push({ group: group, reason: match.reason });
+            }
+        }
+        endFilenameStep("MAP_GROUP_A1", stepStarted, "ActiveGroups=" + active + " | A1Mode=FIRST");
+
         stepStarted = beginFilenameStep("MATCH_FRAME_ITEMS");
         for (var i = 0; i < frames.length; i++) {
-            var number = i + 1;
-            var hasName = false;
-            var ambiguousName = false;
-            var invalidBarcodeFont = false;
-            for (var j = 0; j < names.length; j++) {
-                if (!containsItemCenter(frames[i].bounds, names[j])) {
-                    continue;
-                }
-                hasName = true;
-                if (/[-_]bc$/i.test(String(names[j].name || ""))) {
-                    if (names[j].typename === "TextFrame" && !hasRequiredBarcodeFont(names[j])) {
-                        invalidBarcodeFont = true;
-                    }
-                }
-                // A marker inside overlapping frames cannot identify one export.
-                for (var k = 0; k < frames.length; k++) {
-                    if (k !== i && containsItemCenter(frames[k].bounds, names[j])) {
-                        ambiguousName = true;
-                    }
+            var reason = "";
+            var order = null;
+            var route = routes[i];
+            if (route.length === 0) { reason = "No active Group N matched by A1"; }
+            else if (route.length > 1) { reason = "Multiple work groups map to this frame"; }
+            else if (route[0].reason) { reason = "Group=" + route[0].group.name + " | " + route[0].reason; }
+            else {
+                try {
+                    order = resolveWorkGroupOrderId(route[0].group);
+                    if (order.reason) { reason = "Group=" + route[0].group.name + " | " + order.reason; }
+                } catch (oidError) {
+                    reason = "Group=" + route[0].group.name + " | OID read/decode failed: " +
+                        String(oidError.message || oidError);
                 }
             }
-            if (ambiguousName || !hasName || invalidBarcodeFont) {
-                skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                    reason: ambiguousName ? "Name marker in overlapping frames" :
-                        !hasName ? "No Name marker at export position" :
-                        "Name barcode marker requires Libre Barcode 128 Text Regular" });
+            if (reason) {
+                skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: i + 1, reason: reason });
                 continue;
             }
-
-            var order = findOrderIdAtPosition(i, frames, oidItems, "OID variable");
-            var orderSource = "OID variable";
-            if (order.candidateCount === 0 && oidLayer) {
-                if (oidLayerItems === null) {
-                    var layerStarted = beginFilenameStep("COLLECT_OID_LAYER_TEXT");
-                    oidLayerItems = [];
-                    collectOidLayerTextFrames(oidLayer, oidLayerItems);
-                    endFilenameStep("COLLECT_OID_LAYER_TEXT", layerStarted,
-                        "TextFrames=" + oidLayerItems.length);
-                }
-                order = findOrderIdAtPosition(i, frames, oidLayerItems, "Layer OID");
-                orderSource = "Layer OID";
-                if (order.value !== "EmptyOID") {
-                    order.source = "Layer OID";
-                }
-            }
-            invalidOidLengths += order.lengthRejected;
-            if (order.validCount === 0 && order.emptyCount > 0) {
-                skippedFrames.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                    reason: "Empty " + orderSource + " at export position" });
-                continue;
-            }
-            exports.push({ bounds: frames[i].bounds, frame: i + 1, number: number,
-                orderId: order.value, oidReason: order.reason, oidSource: order.source });
+            exports.push({ bounds: frames[i].bounds, frame: i + 1, number: i + 1,
+                orderId: order.value, oidSource: order.source, workGroup: route[0].group.name });
         }
         endFilenameStep("MATCH_FRAME_ITEMS", stepStarted,
-            "Planned=" + exports.length + " | Skipped=" + skippedFrames.length +
-            " | OIDLength=" + CONFIG.minOidLength + "-" + CONFIG.maxOidLength +
-            " | InvalidOIDLength=" + invalidOidLengths);
+            "Planned=" + exports.length + " | Skipped=" + skippedFrames.length);
         return exports;
     }
 
@@ -1020,6 +1031,17 @@
         }
     }
 
+    function captureExportViews(doc) {
+        var states = [];
+        for (var i = 0; i < doc.views.length; i++) {
+            var view = doc.views[i];
+            var center = view.centerPoint;
+            states.push({ view: view, zoom: view.zoom, center: [center[0], center[1]] });
+        }
+        if (states.length === 0) { throw new Error("ไม่พบมุมมองสำหรับ Fit Artboard in Window"); }
+        return states;
+    }
+
     // คืนสถานะที่เก็บไว้ก่อนส่งออก และส่งรายการข้อผิดพลาดกลับให้ผู้เรียกจัดการ
     function restoreDocumentState(doc, frameContainer, state) {
         var errors = [];
@@ -1064,9 +1086,24 @@
         } catch (activeArtboardError) {
             errors.push("Active artboard: " + activeArtboardError.message);
         }
+        if (state.viewFitApplied) {
+            for (var v = 0; v < state.viewStates.length; v++) {
+                var viewState = state.viewStates[v];
+                try {
+                    viewState.view.zoom = viewState.zoom;
+                } catch (zoomError) {
+                    errors.push("View zoom[" + v + "]: " + zoomError.message);
+                }
+                try {
+                    viewState.view.centerPoint = [viewState.center[0], viewState.center[1]];
+                } catch (centerError) {
+                    errors.push("View center[" + v + "]: " + centerError.message);
+                }
+            }
+        }
         try {
             // ให้หน้าจอ Illustrator แสดงสถานะหลังคืนค่า
-            if (state.redrawEnabled) {
+            if (state.redrawEnabled || state.viewFitApplied) {
                 app.redraw();
             }
         } catch (redrawError) {
@@ -1196,6 +1233,8 @@
             frameVisible: getFrameContainerVisibility(frameContainer),
             activeArtboardIndex: doc.artboards.getActiveArtboardIndex(),
             redrawEnabled: matchesSkuPrefix(sku, CONFIG.redrawSkuPrefixes),
+            viewStates: CONFIG.fitArtboardBeforeExport ? captureExportViews(doc) : [],
+            viewFitApplied: false,
             borderLayers: [],
             frameItems: [],
             h016VisibleLayers: []
@@ -1220,6 +1259,17 @@
             stepStarted = beginFilenameStep("SELECT_EXPORT_ARTBOARD");
             doc.artboards.setActiveArtboardIndex(CONFIG.exportArtboardIndex);
             endFilenameStep("SELECT_EXPORT_ARTBOARD", stepStarted);
+            if (CONFIG.fitArtboardBeforeExport) {
+                stepStarted = beginFilenameStep("FIT_ARTBOARD_IN_WINDOW");
+                updateStatus("Fit Artboard in Window...");
+                doc.activate();
+                // Mark before the command: even a partially failed fit must restore the view.
+                state.viewFitApplied = true;
+                app.executeMenuCommand("fitin");
+                app.redraw();
+                appendLog(log, "VIEW | Fit Artboard in Window | Artboard=" + CONFIG.exportArtboardIndex);
+                endFilenameStep("FIT_ARTBOARD_IN_WINDOW", stepStarted);
+            }
             stepStarted = beginFilenameStep("REFRESH_LIVE_TEXT");
             if (shouldRefreshLiveText(sku)) {
                 var skippedText = refreshLiveText(doc, state.redrawEnabled);
@@ -1268,8 +1318,10 @@
                 log.exported++;
                 // Record completion time after Illustrator has written this JPEG.
                 appendLog(log, "EXPORTED | Frame[" + frames[i].frame +"]" + " | Work=" + frames[i].number +
-                    " | OID: " + frames[i].orderId + " | \nOutput File: " + outputFile.fsName +
-                    " | X=" + frames[i].bounds[0] + " | Y=" + frames[i].bounds[1] +
+                    " | OID: " + frames[i].orderId + "\n" +
+                    " | Output File: " + outputFile.fsName + "\n" +
+                    " | X=" + frames[i].bounds[0] + "\n" +
+                    " | Y=" + frames[i].bounds[1] + "\n" +
                     " | Bounds=" + frames[i].bounds.join(","));
             }
         } catch (error) {
@@ -1346,16 +1398,15 @@
             var entry = skippedFrames[s];
             appendLog(log, "SKIPPED | Frame[" + entry.frame +"]" + " | Work=" +
                 (entry.number === undefined || entry.number === null ? "-" : entry.number) +
-                " | Reason=" + entry.reason + " | X=" + entry.bounds[0] +
-                " | Y=" + entry.bounds[1] + " | Bounds=" + entry.bounds.join(","));
+                " | Reason=" + entry.reason + "\n" +
+                " | X=" + entry.bounds[0] + "\n" +
+                " | Y=" + entry.bounds[1] + "\n" +
+                " | Bounds=" + entry.bounds.join(","));
         }
         for (var o = 0; o < frames.length; o++) {
-            if (frames[o].oidReason) {
-                appendLog(log, "WARNING | Frame[" + frames[o].frame + "] | OID=EmptyOID | Reason=" +
-                    frames[o].oidReason);
-            } else if (frames[o].oidSource === "Layer OID") {
-                appendLog(log, "OID FALLBACK | Frame[" + frames[o].frame + "] | Source=Layer OID | OID=" +
-                    frames[o].orderId);
+            if (frames[o].oidSource) {
+                appendLog(log, "OID SOURCE | Frame[" + frames[o].frame + "] | Source=" +
+                    frames[o].oidSource + " | Group=" + frames[o].workGroup + " | OID=" + frames[o].orderId);
             }
         }
         endFilenameStep("WRITE_JOB_LOG", stepStarted,
@@ -1428,10 +1479,37 @@
         });
     }
 
-    function findSkuBoundary(files, input, useLast) {
+    function normalizeBatchFilename(value) {
+        return String(value).replace(/^\s+|\s+$/g, "").replace(/\\/g, "/")
+            .replace(/\.eps$/i, "").toLowerCase();
+    }
+
+    function findBatchBoundary(files, input, useLast, folder) {
         var sku = String(input).replace(/^\s+|\s+$/g, "").toLowerCase();
         if (!sku) {
             return { index: -1, error: "" };
+        }
+        var filename = normalizeBatchFilename(input);
+        var hasPath = /[\\\/]/.test(sku);
+        var relativePath = normalizeBatchFilename(String(folder.fsName).replace(/[\\\/]$/, "") + "/" + sku);
+        var fileIndex = -1;
+        // Resolve filenames before SKU so a full filename selects one exact file.
+        for (var f = 0; f < files.length; f++) {
+            var path = normalizeBatchFilename(files[f].fsName);
+            var name = normalizeBatchFilename(String(files[f].fsName).replace(/^.*[\\\/]/, ""));
+            if ((hasPath && (path === filename || path === relativePath)) ||
+                    (!hasPath && name === filename)) {
+                if (fileIndex >= 0) {
+                    return { index: -1, error: "!!! ERROR !!! ชื่อไฟล์ EPS ซ้ำ: " + input +
+                        " กรุณาระบุ path จาก Folder ต้นทางหรือ full path" };
+                }
+                fileIndex = f;
+            }
+        }
+        if (fileIndex >= 0) { return { index: fileIndex, error: "" }; }
+        // An explicit filename/path must not silently fall back to SKU matching.
+        if (hasPath || /\.eps$/i.test(sku)) {
+            return { index: -1, error: "!!! ERROR !!! ไม่พบไฟล์ EPS: " + input };
         }
         var index = -1;
         for (var i = 0; i < files.length; i++) {
@@ -1441,18 +1519,18 @@
                 index = i;
             }
         }
-        return { index: index, error: index < 0 ? "!!! ERROR !!! ไม่พบ SKU: " + input : "" };
+        return { index: index, error: index < 0 ? "!!! ERROR !!! ไม่พบ SKU หรือชื่อไฟล์ EPS: " + input : "" };
     }
 
     function getBatchFileSelection(folder, startSku, endSku) {
         var files = [];
         collectEpsFiles(folder, files);
         sortFilesByPath(files);
-        var start = findSkuBoundary(files, startSku, false);
-        var end = findSkuBoundary(files, endSku, true);
+        var start = findBatchBoundary(files, startSku, false, folder);
+        var end = findBatchBoundary(files, endSku, true, folder);
         var error = start.error || end.error;
         if (!error && start.index >= 0 && end.index >= 0 && start.index > end.index) {
-            error = "START SKU อยู่หลัง END SKU ตามลำดับ path";
+            error = "START อยู่หลัง END ตามลำดับ path";
         }
         var selected = [];
         var first = -1;
@@ -1468,28 +1546,41 @@
             first: first, last: last, error: error };
     }
 
-    function appendEpsTreeLines(node, depth, lines) {
-        for (var i = 0; i < node.children.length; i++) {
-            var child = node.children[i];
-            var indent = new Array(depth + 2).join("    ");
-            if (child.isFolder) {
-                lines.push(indent + child.name + "/");
-                appendEpsTreeLines(child, depth + 1, lines);
-            } else {
-                var lastFile = true;
-                for (var j = i + 1; j < node.children.length; j++) {
-                    if (!node.children[j].isFolder) {
-                        lastFile = false;
-                        break;
-                    }
-                }
-                lines.push(indent + (lastFile ? "└─ " : "├─ ") + child.mark + child.name);
+    function getBatchFileKey(file) {
+        return "$" + String(file.fsName).replace(/\\/g, "/").toLowerCase();
+    }
+
+    function getBatchChecks(batch) {
+        var checks = {};
+        for (var i = 0; i < batch.files.length; i++) {
+            checks[getBatchFileKey(batch.files[i])] = true;
+        }
+        return checks;
+    }
+
+    function applyBatchChecks(batch, checks) {
+        var selected = [];
+        for (var i = 0; i < batch.allFiles.length; i++) {
+            if (checks[getBatchFileKey(batch.allFiles[i])] === true) {
+                selected.push(batch.allFiles[i]);
             }
+        }
+        return { files: selected, allFiles: batch.allFiles, total: batch.total,
+            first: -1, last: -1, error: batch.error || "" };
+    }
+
+    function appendEpsPreviewRows(node, depth, collapsed, rows) {
+        rows.push({ node: node, depth: depth });
+        if (!node.isFolder || collapsed[node.key] === true) { return; }
+        for (var i = 0; i < node.children.length; i++) {
+            appendEpsPreviewRows(node.children[i], depth + 1, collapsed, rows);
         }
     }
 
-    function getEpsTreeText(folder, batch) {
-        var root = { name: folder.name || folder.fsName, isFolder: true, children: [] };
+    function getEpsPreviewRows(folder, batch, collapsed) {
+        var pathParts = String(folder.fsName).replace(/\\/g, "/").replace(/\/+$/, "").split("/");
+        var rootName = pathParts.slice(-2).join("/") || folder.name || folder.fsName;
+        var root = { name: rootName, key: "$", isFolder: true, children: [] };
         for (var i = 0; i < batch.allFiles.length; i++) {
             var relative = String(batch.allFiles[i].fsName).substring(String(folder.fsName).length);
             var parts = relative.replace(/^[\\\/]+/, "").split(/[\\\/]/);
@@ -1503,18 +1594,42 @@
                     }
                 }
                 if (!childFolder) {
-                    childFolder = { name: parts[p], isFolder: true, children: [] };
+                    childFolder = { name: parts[p], key: parent.key + "/" + parts[p],
+                        isFolder: true, children: [] };
                     parent.children.push(childFolder);
                 }
                 parent = childFolder;
             }
-            var inRange = !batch.error && i >= batch.first && i <= batch.last;
             parent.children.push({ name: parts[parts.length - 1], isFolder: false,
-                mark: inRange ? "[x] " : "[ ] " });
+                file: batch.allFiles[i] });
         }
-        var lines = [root.name + "/"];
-        appendEpsTreeLines(root, 0, lines);
-        return lines.join("\r\n");
+        var rows = [];
+        appendEpsPreviewRows(root, 0, collapsed, rows);
+        return rows;
+    }
+
+    function populateEpsPreviewTree(tree, rows, checks, collapsed) {
+        var parents = [tree];
+        var folders = [];
+        var files = [];
+        for (var i = 0; i < rows.length; i++) {
+            var node = rows[i].node;
+            var text = node.isFolder ? node.name + "/" :
+                (checks[getBatchFileKey(node.file)] === true ? "[x] " : "[ ] ") + node.name;
+            var item = parents[rows[i].depth].add(node.isFolder ? "node" : "item", text);
+            item.previewNode = node;
+            if (node.isFolder) {
+                parents[rows[i].depth + 1] = item;
+                folders.push(item);
+            } else {
+                files.push(item);
+            }
+        }
+        // Restore parents last so a collapsed parent stays collapsed.
+        for (var f = folders.length - 1; f >= 0; f--) {
+            folders[f].expanded = collapsed[folders[f].previewNode.key] !== true;
+        }
+        return files;
     }
 
     function getDocumentPath(doc) {
@@ -1588,30 +1703,44 @@
         var sourceBrowse = sourcePathGroup.add("button", undefined, "Browse...");
         var sourceSelection = sourcePanel.add("group");
         sourceSelection.orientation = "row";
-        var selectAll = sourceSelection.add("radiobutton", undefined, "ทุกไฟล์");
-        var selectSome = sourceSelection.add("radiobutton", undefined, "เลือกช่วงไฟล์...");
+        var selectAll = sourceSelection.add("radiobutton", undefined, "ไฟล์ทั้งหมด");
+        var selectSome = sourceSelection.add("radiobutton", undefined, "กรอกช่วงไฟล์...");
+        var selectManual = sourceSelection.add("radiobutton", undefined, "[ ] คลิกเลือกไฟล์...");
         selectAll.value = true;
         selectSome.value = false;
 
-        var rangePanel = dialog.add("panel", undefined, "โปรดระบุ:  SKU <เริ่มต้น>   ,   SKU <สุดท้าย>");
+        var rangePanel = dialog.add("panel", undefined, "โปรดระบุ: `SKU` หรือ `ชื่อไฟล์ EPS` (กรอกเพียงแบบใดแบบหนึ่ง)");
         // var rangePanel = dialog.add("panel", undefined, "");
         rangePanel.orientation = "row";
         rangePanel.alignChildren = ["left", "center"];
-        rangePanel.add("statictext", undefined, "START SKU: ");
+        rangePanel.add("statictext", undefined, "START: ");
         var startSku = rangePanel.add("edittext", undefined, "");
         startSku.preferredSize.width = 190;
-        rangePanel.add("statictext", undefined, "END SKU: ");
+        startSku.helpTip = "SKU หรือชื่อไฟล์ EPS; ถ้าชื่อซ้ำให้ระบุ path จาก Folder ต้นทางหรือ full path";
+        rangePanel.add("statictext", undefined, "END: ");
         var endSku = rangePanel.add("edittext", undefined, "");
         endSku.preferredSize.width = 190;
+        endSku.helpTip = startSku.helpTip;
         var fileCount = dialog.add("statictext", undefined, "จำนวน EPS ที่พบ: - | จำนวนที่ถูกเลือก: -");
         fileCount.characters = 80;
-        var fileListPanel = dialog.add("panel", undefined,
-            "List ไฟล์ที่พบ (ลากเมาส์เลือกข้อความได้)  |  [x] = ถูกเลือก, [ ] = ไม่เลือก");
+        var fileListPanel = dialog.add("panel", undefined, "Preview EPS — คลิกเลือกไฟล์ที่จะส่งออก");
         fileListPanel.orientation = "column";
         fileListPanel.alignChildren = "fill";
-        var fileList = fileListPanel.add("edittext", undefined, "",
-            { multiline: true, scrollable: true, readonly: true });
-        fileList.preferredSize = [CONFIG.uiWidth + 80, 220];
+        var previewButtons = fileListPanel.add("group");
+        var checkAllButton = previewButtons.add("button", undefined, "เลือกทั้งหมด");
+        var uncheckAllButton = previewButtons.add("button", undefined, "ไม่เลือกทั้งหมด");
+        // Native TreeView owns wheel scrolling; ScriptUI groups expose no wheel event.
+        var previewTree = fileListPanel.add("treeview", undefined, []);
+        var previewRowCount = Math.max(1, Math.floor(CONFIG.previewVisibleRows));
+        previewTree.preferredSize = [CONFIG.uiWidth + 80, previewRowCount * 26];
+        previewTree.helpTip = "หมุนล้อเมาส์เพื่อเลื่อน; คลิก EPS เพื่อเลือก/ไม่เลือก [x]/[ ]";
+        var previewBatch = null;
+        var previewFolder = null;
+        var previewSource = "";
+        var batchChecks = {};
+        var collapsedFolders = {};
+        var previewRendering = false;
+        var previewFileItems = [];
 
         var destinationPanel = dialog.add("panel", undefined, "Folder ปลายทาง (Output และ Log)");
         destinationPanel.orientation = "row";
@@ -1680,28 +1809,133 @@
                 openMode.value && hasOpenDocument ? "1/1" : "-", "รอเริ่มงาน");
             startupLog("MODE | After updating diagnostic");
         }
+        function updatePreviewCounts() {
+            checkAllButton.enabled = previewBatch !== null;
+            uncheckAllButton.enabled = previewBatch !== null;
+            if (previewBatch) {
+                fileCount.text = "จำนวน EPS ที่พบ: " + previewBatch.total + " | จำนวนที่ถูกเลือก: " +
+                    (previewBatch.error ? "- (" + previewBatch.error + ")" : previewBatch.files.length);
+            }
+            startButton.text = batchMode.value ? "START (" +
+                (previewBatch && !previewBatch.error ? previewBatch.files.length : 0) + "x)" : "START";
+            // Flush changed marks/counts without rebuilding the native tree or moving focus.
+            // Updating the dialog can dispatch events; suppress selection callbacks during it.
+            if (dialogShown && !previewRendering) {
+                previewRendering = true;
+                try {
+                    dialog.update();
+                } catch (previewUpdateError) {
+                    startupLog("UI | WARN | Preview update failed: " + previewUpdateError.message);
+                } finally {
+                    previewRendering = false;
+                }
+            }
+        }
+        function updatePreviewChecks() {
+            for (var i = 0; i < previewFileItems.length; i++) {
+                var item = previewFileItems[i];
+                item.text = (batchChecks[getBatchFileKey(item.previewNode.file)] === true ? "[x] " : "[ ] ") +
+                    item.previewNode.name;
+            }
+            updatePreviewCounts();
+        }
+        function refreshPreview() {
+            previewRendering = true;
+            try {
+                previewTree.removeAll();
+                previewFileItems = [];
+                if (previewBatch && previewFolder) {
+                    // Keep collapsed descendants in the native tree so expansion needs no rebuild.
+                    var rows = getEpsPreviewRows(previewFolder, previewBatch, {});
+                    previewFileItems = populateEpsPreviewTree(previewTree, rows, batchChecks, collapsedFolders);
+                }
+            } finally {
+                previewRendering = false;
+            }
+            updatePreviewCounts();
+        }
+        previewTree.onChange = function () {
+            if (previewRendering || !fileListPanel.enabled) { return; }
+            var item = previewTree.selection;
+            if (!item || !item.previewNode || item.previewNode.isFolder || !previewBatch || previewBatch.error) { return; }
+            var key = getBatchFileKey(item.previewNode.file);
+            batchChecks[key] = batchChecks[key] !== true;
+            selectAll.value = false;
+            selectSome.value = false;
+            selectManual.value = true;
+            rangePanel.enabled = false;
+            previewBatch = applyBatchChecks(previewBatch, batchChecks);
+            // Clear only the highlight, allowing another click on the same EPS to toggle it.
+            // Do not rebuild the tree here: native scroll position must survive each toggle.
+            previewRendering = true;
+            try { previewTree.selection = null; } finally { previewRendering = false; }
+            updatePreviewChecks();
+        };
+        previewTree.onExpand = function (item) {
+            if (!previewRendering && item.previewNode) { collapsedFolders[item.previewNode.key] = false; }
+        };
+        previewTree.onCollapse = function (item) {
+            if (!previewRendering && item.previewNode) { collapsedFolders[item.previewNode.key] = true; }
+        };
+        previewTree.addEventListener("mouseover", function () {
+            if (batchMode.value && fileListPanel.enabled && !previewTree.active) {
+                previewTree.active = true;
+            }
+        });
+        function selectPreviewFiles(checked) {
+            if (!previewBatch) { return; }
+            batchChecks = checked ? getBatchChecks({ files: previewBatch.allFiles }) : {};
+            selectAll.value = false;
+            selectSome.value = false;
+            selectManual.value = true;
+            rangePanel.enabled = false;
+            previewBatch.error = "";
+            previewBatch = applyBatchChecks(previewBatch, batchChecks);
+            // Bulk item.text edits can leave native TreeView labels stale in Illustrator.
+            // Recreate labels from the final checks; preserve expansion state via collapsedFolders.
+            refreshPreview();
+        }
+        checkAllButton.onClick = function () { selectPreviewFiles(true); };
+        uncheckAllButton.onClick = function () { selectPreviewFiles(false); };
         function updateFileCount() {
+            previewBatch = null;
+            previewFolder = null;
             if (!batchMode.value || !sourcePath.text) {
                 fileCount.text = "จำนวน EPS ที่พบ: - | จำนวนที่ถูกเลือก: -";
-                fileList.text = "";
+                refreshPreview();
                 return null;
             }
             var folder = new Folder(sourcePath.text);
             if (!folder.exists) {
                 fileCount.text = "จำนวน EPS ที่พบ: - | Folder ต้นทางไม่ถูกต้อง";
-                fileList.text = "";
+                refreshPreview();
                 return null;
             }
             try {
+                var sourceKey = getBatchFileKey(folder);
+                if (previewSource !== sourceKey) {
+                    previewSource = sourceKey;
+                    batchChecks = {};
+                    collapsedFolders = {};
+                    selectAll.value = true;
+                    selectSome.value = false;
+                    selectManual.value = false;
+                    rangePanel.enabled = false;
+                }
                 var batch = getBatchFileSelection(folder,
                     selectSome.value ? startSku.text : "", selectSome.value ? endSku.text : "");
-                fileCount.text = "จำนวน EPS ที่พบ: " + batch.total + " | จำนวนที่ถูกเลือก: " +
-                    (batch.error ? "- (" + batch.error + ")" : batch.files.length);
-                fileList.text = getEpsTreeText(folder, batch);
+                if (selectManual.value) {
+                    batch = applyBatchChecks(batch, batchChecks);
+                } else {
+                    batchChecks = getBatchChecks(batch);
+                }
+                previewBatch = batch;
+                previewFolder = folder;
+                refreshPreview();
                 return batch;
             } catch (scanError) {
                 fileCount.text = "ค้นหา EPS ไม่สำเร็จ: " + scanError.message;
-                fileList.text = "";
+                refreshPreview();
                 return { error: scanError.message };
             }
         }
@@ -1713,6 +1947,7 @@
         }
         selectAll.onClick = updateSourceSelection;
         selectSome.onClick = updateSourceSelection;
+        selectManual.onClick = updateSourceSelection;
         sourcePath.onChange = updateFileCount;
         startSku.onChange = updateFileCount;
         endSku.onChange = updateFileCount;
@@ -1760,6 +1995,10 @@
                     setUiError(status, batchFiles ? batchFiles.error : "ค้นหา EPS ไม่สำเร็จ");
                     return;
                 }
+                if (batchFiles.files.length === 0) {
+                    setUiError(status, "กรุณาเลือก EPS อย่างน้อย 1 ไฟล์ก่อนเริ่มงาน");
+                    return;
+                }
             } else if (app.documents.length === 0) {
                 setUiError(status, "ไม่พบเอกสารที่เปิดอยู่ใน Illustrator");
                 return;
@@ -1767,6 +2006,8 @@
             var destination = null;
             try {
                 destination = ensureOutputFolder(selectedDestination);
+                ensureLogFolder(destination);
+                setStartupLogFolders(destination);
             } catch (folderError) {
                 setUiError(status, folderError.message);
                 return;
@@ -1777,12 +2018,18 @@
                 batchFiles: batchFiles,
                 startSku: selectSome.value ? startSku.text : "",
                 endSku: selectSome.value ? endSku.text : "",
+                batchSelectionMode: selectManual.value ? "MANUAL" : (selectSome.value ? "RANGE" : "ALL"),
                 destination: destination,
                 document: batchMode.value ? null : app.activeDocument,
                 updateStatus: showDiagnostic
             };
             startButton.enabled = false;
             cancelButton.enabled = false;
+            sourcePanel.enabled = false;
+            rangePanel.enabled = false;
+            fileListPanel.enabled = false;
+            destinationPanel.enabled = false;
+            modePanel.enabled = false;
             try {
                 var initialInfo = null;
                 if (selection.document) {
@@ -1805,6 +2052,11 @@
                 startButton.enabled = true;
                 cancelButton.enabled = true;
                 cancelButton.text = "Close";
+                sourcePanel.enabled = batchMode.value;
+                rangePanel.enabled = batchMode.value && selectSome.value;
+                fileListPanel.enabled = batchMode.value;
+                destinationPanel.enabled = true;
+                modePanel.enabled = true;
                 try { dialog.update(); } catch (updateError) {}
             }
         };
@@ -1829,7 +2081,8 @@
             files = selection.batchFiles.files;
             appendLog(log, "DISCOVERED | Source=" + selection.source.fsName +
                 " | EPS files=" + selection.batchFiles.total + " | Selected=" + files.length +
-                " | START SKU=" + (selection.startSku || "-") + " | END SKU=" + (selection.endSku || "-"));
+                " | Selection=" + selection.batchSelectionMode +
+                " | START=" + (selection.startSku || "-") + " | END=" + (selection.endSku || "-"));
             if (files.length === 0) {
                 failed = 1;
                 firstError = "ไม่พบไฟล์ EPS ใน Folder หรือ Subfolder ที่เลือก";

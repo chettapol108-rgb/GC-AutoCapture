@@ -1,5 +1,38 @@
 # คลังสมองและ handoff — GC-AutoCapture
 
+## Decode DEV อ่าน Layer OID ก่อน — 2026-12-16
+
+- State / หมวด: S4 ลำดับแหล่ง OID และลดการสแกนทั้งเอกสาร
+- หลักฐานก่อนแก้: prepareExports() ใช้ Barcode > Variable > Layer OID; log ล่าสุดมี scan 14 ครั้งรวม 403.417 วินาที โดย pageItems.length/index รวม 399.410 วินาที ผู้ใช้แสดง Layer OID ชั้นนอกและขอใช้ Layer > Variable > Barcode
+- วิธีแก้: เปลี่ยนเฉพาะ Decode DEV ให้ Layer OID มาก่อน รวบรวม TextFrame ใน Layer ครั้งเดียวเมื่อกรอบผ่าน Name gate; Variable และ barcode เป็น lazy collections เมื่อ candidateCount เป็น 0 ในกรอบนั้น เพิ่ม debug SKIPPED เมื่อไม่ต้องค้น และ session OID SOURCE ตามแหล่งที่ใช้จริง ไม่เปลี่ยนวิธีค้น Group N/ขอบเขต scan หรือกฎจับคู่/ตรวจค่า
+- กติกา: ไม่มี candidate จึงไปต่อ ค่าว่างใน Layer/Variable ยังข้าม ค่าผิด/กำกวมยังใช้ผล EmptyOID ตาม matcher เดิม ไม่เดาข้อมูลจากแหล่งถัดไป Barcode ผิดยังข้าม เมื่อทุก source ไม่มีวัตถุ คง EmptyOID พร้อมเหตุผลจาก Variable ห้ามใช้ผล barcode ว่างที่ไม่มี value มาเขียนทับ
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และ git diff --check เท่านั้น ปรับ tests/oid-decode.test.js ให้ตรวจ priority, collections ครั้งเดียว, Layer ครบไม่อ่าน Variable/barcode, Variable ครบไม่ scan barcode, earlier-source empty/invalid/ambiguous, mixed sources และไม่มี source โดยไม่รัน ชุดตรวจ diff ยังรายงาน trailing whitespace เดิมของ export log ในไฟล์หลัก
+- งานค้าง: ตรวจด้วย EPS สำเนาที่มี OID Layer ชั้นนอกตรงตามรูป เทียบ OID ต่อกรอบ/แหล่งใน session log และเวลา scan รวมกรณี Layer มีข้อมูลไม่ครบ ค่าว่าง กำกวม และไม่มี Layer; ยังไม่ยืนยันภาพหรือความเร็ว ยังไม่ commit/push
+
+## วินาทีและรายละเอียดขั้นค้น barcode — 2026-12-16
+
+- State / หมวด: Diagnostics / ประสิทธิภาพการค้น OID ใน Decode DEV
+- หลักฐานก่อนแก้: log แนบ Pasted text.txt เริ่ม 15:33:34 มี COLLECT_BARCODE_TEXT 15 ครั้ง รวม 430.416 วินาที ช่วง 6.191–60.901 วินาที; MATCH_FRAME_ITEMS/MATCH_FRAMES_AND_OID เป็นเวลาครอบขั้นเดียวกัน ห้ามบวกรวมซ้ำ MATCH_BARCODE_OID 59 ครั้งรวม 0.086 วินาที สูงสุด 0.011 วินาที การตรวจความยาวอยู่ในขั้นหลัง จึงไม่ใช่จุดช้าหลักตามหลักฐานนี้ ยังระบุ native property ต้นเหตุไม่ได้
+- วิธีแก้: main และ Decode DEV เปลี่ยน ElapsedMs เป็น ElapsedSec ทศนิยม 3 ตำแหน่ง พร้อม *** เมื่อเกิน CONFIG.slowStepThresholdMs (1000); Decode DEV เพิ่ม CONFIG.barcodeScanTiming=true จับเวลาแยก pageItems, length, index, parent, typename, name และ layers ระหว่าง traversal พร้อมจำนวนครั้ง ข้อผิดพลาด และ path ของครั้งที่ช้าที่สุด สรุปหลัง scan เพื่อลดการเขียนเครือข่ายในลูป ไม่เปลี่ยนกฎ OID หรือวิธีจับคู่
+- ผลตรวจจริง: Not tested; วิเคราะห์ log จริงและตรวจ source/diff เท่านั้น เพิ่ม tests/debug-timing.test.js และปรับ helper loader ของ tests/oid-decode.test.js โดยไม่รัน ไม่ส่งออกจริง git diff --check ยังมี trailing whitespace เดิมใน export log ของ GC-AutoCapture.js
+- งานค้าง: รัน Decode DEV กับสำเนา EPS/output ทดสอบ แล้วดู BARCODE_SCAN SUMMARY/API เทียบ Access, Reads, ElapsedSec, MaxSec, SlowestAt และ Errors เพื่อระบุ native API ที่ช้า เวลาขั้นครอบรวมการเขียนสรุป debug แต่ API time ไม่รวมการเขียนไฟล์; timer และการเก็บสถิติมี overhead ปิด barcodeScanTiming เพื่อเทียบภายหลัง ยังไม่ยืนยันความเร็วหรือภาพ ยังไม่ commit/push
+
+## ไฟล์หลักใช้ debug หลายปลายทาง — 2026-12-16
+
+- State / หมวด: Startup diagnostics และการนำพฤติกรรม DEV มาใช้ในไฟล์หลัก
+- หลักฐานก่อนแก้: GC-AutoCapture.js ยังใช้ startupLogFile ตัวเดียวและ debugFolderPath มีเพียง G: ต่างจาก OID DEV ที่เพิ่ม logs/debugs แล้ว ผู้ใช้ขอใช้กับไฟล์หลักด้วย
+- วิธีแก้: นำเฉพาะ logging helpers, CONFIG.debugFolderPath และการเตรียมปลายทางหลัง START จาก OID DEV มาใช้ในไฟล์หลัก; ปรับ tests/debug-log.test.js ให้อ่านไฟล์หลักเป็นค่าเริ่มต้น และเลือก DEV ด้วย --oid-dev พร้อมปรับ README
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และ git diff --check เท่านั้น ไม่รันชุดทดสอบ สคริปต์ หรือ Illustrator
+- งานค้าง: ตรวจไฟล์ debug ทั้ง G: และ output/logs/debugs ใน Illustrator รวมประวัติก่อน START, START ซ้ำ, เปลี่ยนปลายทาง และแต่ละ path เขียนไม่ได้ ใช้เอกสารสำเนาและ output ทดสอบแยก ยังไม่ commit/push
+
+## OID DEV เพิ่ม debug ที่ destination — 2026-12-16
+
+- State / หมวด: Startup diagnostics และตำแหน่ง log หลัง START
+- หลักฐานก่อนแก้: CONFIG.debugFolderPath เป็น array ที่มี path G: แต่ setStartupLogFolder() สร้าง File เดียวและ flushStartupLog() ลบข้อความหลังเขียน ทำให้ยังไม่รองรับหลาย path หรือ replay ให้ destination ใหม่
+- วิธีแก้: เพิ่ม "logs/debugs" ใน array อ้างอิง output จริงหลัง START ตรวจข้อมูลเบื้องต้นและเตรียม logs/sessions; path เต็มยังเริ่มเขียนทันที เก็บประวัติและ cursor แยกปลายทาง ป้องกัน path ซ้ำ/START ซ้ำ พร้อมปิดไฟล์ใน finally เมื่อเขียนผิดพลาด ถ้าเปลี่ยน destination หยุดส่งเหตุการณ์ใหม่ไป output เก่า แต่ replay ประวัติทั้งสคริปต์ไป output ใหม่
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และ git diff --check เท่านั้น เพิ่ม tests/debug-log.test.js โดยไม่รัน ไม่มีการส่งออกจริง
+- งานค้าง: ตรวจใน Illustrator ด้วย output ทดสอบ แยกกรณี G: ใช้ไม่ได้, destination ใช้ไม่ได้, START ซ้ำ, เปลี่ยน destination และ Cancel ก่อน START; ตรวจ UTF-8 และประวัติครบทั้งสองที่ การเก็บประวัติใช้หน่วยความจำตามปริมาณ debug จนปิดสคริปต์ ยังไม่ commit/push
+
 ## ยกเลิก DATE แบบวงเล็บเหลี่ยม — 2026-12-12
 
 - **State/หมวด:** S2 อ่านชื่อเอกสารและ DATE; ย้อนพฤติกรรมการตรวจรูปแบบวันที่
@@ -622,3 +655,231 @@ Batch พยายามทำ Job ถัดไปหลังข้อผิด
 - วิธีแก้: ใช้ getByName กับชื่อเต็มทั้งสองแบบจนถึง CONFIG.maxOidWorkNumber (16), ข้ามชื่อที่ค้นไม่ได้ และไม่เก็บ TextFrame เดิมซ้ำ
 - ผลตรวจ: Not tested; ตรวจ source และ diff เท่านั้น
 - งานค้าง: ตรวจความเร็ว lookup และ variable.pageItems ใน Illustrator รวมชื่อที่หาย ชื่อแบบขีดกลาง และกรณีมีทั้งสองชื่อ
+
+## เตรียมสำเนาทดลองเลือก EPS รายไฟล์ — 2026-12-15
+
+- State / หมวด: เตรียมไฟล์พัฒนาสำหรับ Batch Preview; ยังไม่ได้เพิ่ม feature
+- หลักฐานก่อนแก้: Preview ปัจจุบันสร้างข้อความ Tree ใน edittext แบบ readonly; [x]/[ ] เป็นข้อความแสดงสถานะ ไม่ใช่ checkbox ที่คลิกได้ และ GC-AutoCapture.js มีการแก้ไขใน working copy อยู่แล้ว
+- วิธีดำเนินการ: สร้าง GC-AutoCapture-EPS-Select-DEV.js โดยคัดลอกไฟล์ GC-AutoCapture.js ปัจจุบันทั้งไฟล์ รวมการแก้ไขในเครื่อง เพื่อใช้เป็นจุดเริ่มทดลอง feature แยกไฟล์
+- ผลตรวจจริง: SHA256 ของสำเนาตรงกับไฟล์ต้นทางหลังคัดลอก; ตรวจ diff และ git diff --check; Not tested ไม่ได้เรียกสคริปต์ ชุดทดสอบ หรือ Illustrator
+- งานค้าง: ออกแบบและเพิ่มการเลือก EPS รายไฟล์ใน Tree Preview ของสำเนา แล้วตรวจ ScriptUI และคิว Batch ใน Illustrator ด้วยไฟล์ตัวอย่างและโฟลเดอร์ทดสอบแยก
+
+## DEV รองรับช่วงจาก SKU และชื่อ EPS — 2026-12-15
+
+- State / หมวด: Batch range validation ก่อนเริ่มคิว ใน GC-AutoCapture-EPS-Select-DEV.js
+- หลักฐานก่อนแก้: findSkuBoundary() ค้นเฉพาะ SKU จาก getSku()/parseSkuForLog(); UI และ log ระบุ START SKU/END SKU แม้ผู้ใช้ต้องการกรอกชื่อ EPS ด้วย สถานะ Git ก่อนเริ่มงานแสดง GC-AutoCapture.js ถูกลบอยู่แล้ว จึงรักษาสถานะนั้น
+- วิธีแก้: ใช้ findBatchBoundary() ค้นชื่อไฟล์ก่อน SKU เทียบแบบไม่แยกตัวพิมพ์เล็กใหญ่ ตัดช่องว่างหัวท้ายและ .eps; ชื่อไฟล์ซ้ำให้ระบุ relative/full path ไม่เดาเลือกเอง ส่วน SKU ซ้ำยังใช้แรก/สุดท้าย; คงลำดับ path และขอบเขตรวมต้นท้าย ปรับ UI/log และเพิ่ม tests/batch-range.test.js กับกรณีตรวจใน README
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้เรียกสคริปต์ ชุดทดสอบ หรือ Illustrator
+- งานค้าง: รัน helper checks เมื่อได้รับคำสั่งทดสอบ และตรวจการกรอกสองรูปแบบผสมกัน ชื่อซ้ำ path ช่วงผิด และ Preview/คิวจริงใน Illustrator ด้วยสำเนาและปลายทางทดสอบแยก; feature ติ๊กเลือก EPS รายไฟล์ยังไม่ได้เพิ่ม
+
+## DEV ติ๊กเลือก EPS ใน Preview — 2026-12-15
+
+- State / หมวด: Batch Preview, selection state และคิวก่อน export
+- หลักฐานก่อนแก้: Preview เป็น edittext readonly ที่สร้าง [x]/[ ] จาก first/last ของช่วง; START ค้นช่วงใหม่ทุกครั้งจึงยังเลือกไฟล์แบบไม่ต่อเนื่องไม่ได้
+- วิธีแก้: เปลี่ยนเป็นแถว checkbox จริง เยื้องโฟลเดอร์พร้อมปุ่ม +/- และแถบเลื่อน ใช้ CONFIG.previewVisibleRows (8) แถวสลับข้อมูล; แยก batchChecks ด้วย full path เพื่อรักษาการเลือกข้ามโฟลเดอร์ รวมชื่อไฟล์ซ้ำ; เก็บสถานะพับแยกจากการเลือก; seed จาก All/Range แล้วเปลี่ยนเป็น Manual เมื่อแก้ติ๊ก มีเลือก/ยกเลิกทั้งหมดและจำนวนบน START
+- การรักษา state: START ค้นไฟล์ใหม่แล้วกรองด้วย checks ใน Manual โดยไม่เลือกไฟล์ใหม่เอง; เปลี่ยน Folder ต้นทางเริ่มเลือกทั้งหมด; สลับ Single/Batch ของ Folder เดิมเก็บ checks; กันคิวว่างก่อนสร้างโฟลเดอร์ปลายทาง/log; ปิด controls เลือกไฟล์และโหมดระหว่าง export แล้วเปิดกลับใน finally บันทึก Selection ใน log
+- ผลตรวจจริง: ตรวจ source, diff และ git diff --check เท่านั้น; Not tested ไม่ได้เรียกชุดทดสอบ สคริปต์ หรือส่งออกใน Illustrator เพิ่ม helper cases ใน tests/batch-range.test.js แต่ยังไม่ได้รัน
+- งานค้าง: ตรวจ ScriptUI จริงเรื่องขนาดหน้าต่าง แถว checkbox ชื่อยาว/ไทย tooltip การเลื่อนและพับหลายระดับ การ seed จากช่วง การเปลี่ยน mode/source และการจำ checks หลัง START; ตรวจคิวไม่ต่อเนื่อง เลือกว่างและยกเลิกไม่สร้าง log รวมการคืน controls เมื่อ export ผิดพลาดด้วย EPS สำเนาและปลายทางทดสอบแยก; Preview ใหม่ไม่มีการลากคัดลอกข้อความแบบ edittext เดิม
+
+## DEV แสดง parent folder ใน Preview — 2026-12-15
+
+- State / หมวด: ชื่อแถวต้นทางของ Batch Preview
+- หลักฐานก่อนแก้: getEpsPreviewRows() ใช้ folder.name เป็นชื่อ root จึงเห็นเฉพาะโฟลเดอร์ต้นทางโดยไม่มีชื่อ parent
+- วิธีแก้: อ่านสองส่วนท้ายของ folder.fsName เป็น parent/source แล้วใช้การเติม / ของ folderLabel เดิม เช่น G:\Work\EPS แสดง Work/EPS/; คง key และข้อมูลไฟล์เดิม เพิ่ม helper cases สำหรับ parent, ชื่อไทย/ช่องว่าง และ drive root
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้รันชุดทดสอบ สคริปต์ หรือ Illustrator
+- งานค้าง: ตรวจชื่อและ / ที่แถว root รวมการตัดข้อความเมื่อชื่อยาวใน Illustrator จริง
+
+## DEV ชื่อโฟลเดอร์ไม่แสดงข้างปุ่มพับ — 2026-12-15
+
+- State / หมวด: ScriptUI Preview row layout
+- หลักฐานก่อนแก้: ภาพจากผู้ใช้มีปุ่ม - สองแถวโดยไม่มีชื่อโฟลเดอร์ ส่วน checkbox ของ EPS แสดงปกติ; folderLabel ถูกสร้างด้วยข้อความว่าง และ paintPreviewRows() ปรับเฉพาะความกว้าง ไม่กำหนดความสูง ขณะเดียวกัน label และ checkbox อยู่เรียงต่อกันใน row
+- วิธีแก้: สร้าง label ด้วย placeholder และ preferredSize ที่มีความสูง 20 ตั้งแต่ต้น จัด label กับ checkbox ใน group แบบ stack เพื่อใช้พื้นที่เดียวกัน คงความสูงขณะสลับข้อมูลด้วยการเลื่อน และกำหนดขนาด indent/content ให้ชัดเจน
+- ผลตรวจจริง: ตรวจภาพอาการเดิม source และ diff พร้อม git diff --check; Not tested ยังไม่ได้เปิด Illustrator หรือรันชุดทดสอบ จึงยังไม่ยืนยันผลแก้จากหน้าจอจริง
+- งานค้าง: เปิด DEV รอบใหม่ ตรวจ root/subfolder พร้อม / จากทั้ง Single/Batch การเลื่อนสลับ folder/file พับ/ขยาย และสถานะติ๊กตามกรณีใน README
+
+## DEV เยื้องปุ่ม +/- ตามระดับ Tree — 2026-12-15
+
+- State / หมวด: Preview row indentation
+- หลักฐานก่อนแก้: ช่อง indent เป็น statictext ว่างและกำหนดเพียง preferredSize; ภาพก่อนหน้าปุ่มพับของสองระดับแสดงชิดแนวเดียวกัน ผู้ใช้ขอให้ปุ่มเยื้องแบบ Tree
+- วิธีแก้: เปลี่ยน spacer เป็น group กำหนด minimumSize/preferredSize/maximumSize ตาม depth ของแถวที่นำกลับมาใช้ เพิ่ม CONFIG.previewIndentWidth=20 และคงเพดาน 160 px
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้เรียกชุดทดสอบ สคริปต์ หรือ Illustrator
+- งานค้าง: ตรวจแนวปุ่ม root/subfolder/ระดับลึกเป็น 0/20/40 px รวมเลื่อน พับ/ขยาย และสถานะติ๊กตามกรณีใน README
+
+## DEV ใช้ native TreeView สำหรับล้อเมาส์ — 2026-12-15
+
+- State / หมวด: Preview scrolling และวิธีเลือก EPS
+- หลักฐานก่อนแก้: custom group มีเพียง scrollbar.onChanging/onChange จึงรับการลาก scrollbar; ตรวจ ScriptUI event reference และ Adobe Community แล้วไม่พบ wheel event สำหรับ group (https://extendscript.docsforadobe.dev/user-interface-tools/event-handling/ และ https://community.adobe.com/questions-652/script-code-which-will-enable-value-changing-by-mouse-click-and-scroll-797732)
+- วิธีแก้: เปลี่ยน viewport เป็น native TreeView เพื่อใช้การเลื่อนของ control และตั้ง focus เมื่อ mouseover; คง parent/source/ และ state การพับ; ใช้เครื่องหมาย [x]/[ ] แทน native checkbox โดยเลือกแถว EPS เพื่อสลับ แล้วล้าง highlight เพื่อคลิกแถวเดิมซ้ำได้ แยกการอัปเดตเครื่องหมายกับการ rebuild เพื่อไม่ reset ตำแหน่งเมื่อแก้การเลือก
+- ผลต่อ UI/config: ใช้การเยื้อง/ปุ่มพับของ native tree แทน +/- ที่วาดเอง เอา previewIndentWidth ออก; previewVisibleRows กำหนดความสูงโดยประมาณ ไม่ใช่จำนวน control ที่นำกลับมาใช้; คง All/Range/Manual และคิวแบบ full path เดิม
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้รันชุดทดสอบ สคริปต์ หรือ Illustrator เพิ่ม mock cases ของ populateEpsPreviewTree สำหรับ hierarchy, เครื่องหมาย, ชื่อซ้ำ และ expanded state แล้วแต่ยังไม่ได้รัน
+- งานค้าง: ตรวจ hover แล้ว wheel ขึ้น/ลงโดยไม่คลิกก่อน เลื่อนขณะชี้ไฟล์/โฟลเดอร์ การคลิก EPS เดิมซ้ำ การพับซ้อน การเลือกทั้งหมด/ยกเลิก และตำแหน่ง scroll หลังเปลี่ยนการเลือกใน Illustrator จริง; การ navigate ไปยัง EPS ด้วย keyboard ก็สลับการเลือกผ่าน onChange ด้วย
+
+## DEV ขอ redraw หลังเปลี่ยนเครื่องหมายและจำนวน — 2026-12-15
+
+- State / หมวด: TreeView interaction และการวาด Preview
+- หลักฐานก่อนแก้: ผู้ใช้แจ้งว่ารายการไม่อัปเดตจน interact กับปุ่มอื่น; ตรวจ source พบ updatePreviewChecks()/updatePreviewCounts() เปลี่ยน text แต่ไม่เรียก dialog.update() ขณะที่ showDiagnostic() มีคำสั่งนี้อยู่แล้ว ยังไม่มีหลักฐาน runtime ว่าอาการเกิดจาก repaint หรือการส่ง event ช้า
+- วิธีแก้: หลังอัปเดตจำนวนเรียก dialog.update() เฉพาะ dialogShown และไม่ได้อยู่ใน previewRendering; ยก previewRendering ระหว่าง update กัน callback ย้อนเข้าซ้ำ และคืน flag ผ่าน finally แม้ redraw ผิดพลาด โดยบันทึก warning ใน debug; คง onChange และวิธีสลับการเลือกเดิม
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้รันชุดทดสอบ สคริปต์ หรือ Illustrator เพิ่มกรณีตรวจ UI ใน README; ไม่ rebuild TreeView และไม่ย้าย focus ในเส้นทาง redraw ที่เพิ่ม
+- งานค้าง: เปิด DEV ใหม่ ตรวจคลิก EPS แล้วเครื่องหมาย/จำนวน/START เปลี่ยนทันที คลิกไฟล์เดิมซ้ำเปลี่ยนครั้งเดียวต่อคลิก เลือก/ยกเลิกทั้งหมดและตำแหน่ง scroll/สถานะพับ รวมการเริ่ม dialog ทั้ง Single/Batch ใน Illustrator จริง หากยังช้าต้องเก็บหลักฐานลำดับ event เพิ่ม
+
+## DEV เครื่องหมายค้างหลังกดเลือก/ยกเลิกทั้งหมด — 2026-12-15
+
+- State / หมวด: bulk selection และ native TreeView labels
+- หลักฐานก่อนแก้: ผู้ใช้แจ้ง [x]/[ ] ค้างเมื่อกดสองปุ่มหลังเพิ่ม dialog.update(); selectPreviewFiles() เปลี่ยน batchChecks และคิวแล้ว แต่เรียก updatePreviewChecks() เพื่อแก้ item.text เดิมเท่านั้น ยังไม่มีผล runtime ยืนยันค่า state/count
+- วิธีแก้: ให้ selectPreviewFiles() เรียก refreshPreview() สร้าง TreeView items ด้วยเครื่องหมายจาก batchChecks สุดท้ายโดยตรง คง previewRendering guard และ collapsedFolders เดิม; เส้นทางคลิกไฟล์รายตัวคงเดิม
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้รันชุดทดสอบ สคริปต์ หรือ Illustrator เพิ่ม mock cases ของเครื่องหมายทุกไฟล์หลังสร้างใหม่แบบเลือกทั้งหมด/ยกเลิกทั้งหมดและสถานะพับแล้วแต่ยังไม่ได้รัน
+- ข้อจำกัด/งานค้าง: native scroll อาจกลับด้านบนหลังสองปุ่ม; ตรวจเครื่องหมายและจำนวนทุกไฟล์หลังสลับสองปุ่ม รวมโฟลเดอร์ที่พับ ชื่อซ้ำ และ START หลังยกเลิกทั้งหมดใน Illustrator จริง; หากยังไม่เปลี่ยนต้องตรวจ event และไฟล์สคริปต์ที่เปิดจริงเพิ่มเติม
+
+## DEV Fit Artboard ก่อนเริ่มส่งออก — 2026-12-15
+
+- State / หมวด: เตรียมหน้าจอก่อน export และ snapshot/restore มุมมอง
+- หลักฐานก่อนแก้: exportFrames() เลือก export artboard แล้วรีเฟรช/ซ่อน Layer และปรับขอบเขตรายกรอบ โดยไม่มีคำสั่ง Fit และ snapshot ไม่มี zoom/centerPoint
+- วิธีแก้: เพิ่ม CONFIG.fitArtboardBeforeExport=true และ captureExportViews() สำเนา zoom/center ของ doc.views ทั้งหมดก่อนเริ่มเปลี่ยนเอกสาร; หลังเลือก artboard ใช้ executeMenuCommand("fitin") และ redraw หนึ่งครั้งก่อนเปลี่ยนขอบเขตเป็นกรอบ JPG บันทึกขั้น FIT_ARTBOARD_IN_WINDOW และ VIEW ใน log; ไม่หยุดรอการยืนยัน
+- การคืน state: ตั้ง viewFitApplied ก่อนคำสั่งเมนูเพื่อคืนค่าหาก Fit ผิดพลาดบางส่วน; restoreDocumentState() พยายามคืน zoom และ center แยกกันของทุก view หลังคืน artboard แล้ว redraw แม้ SKU ไม่เปิด redraw รายภาพ คง finally และการรวม original/restoration errors เดิม
+- ผลตรวจจริง: ตรวจ source และ diff พร้อม git diff --check; Not tested ไม่ได้รันสคริปต์ ชุดทดสอบ หรือ Illustrator เพิ่ม tests/view-state.test.js สำหรับ exportFrames จริงกับ mock API ครอบคลุมสำเร็จ fit/export ล้มเหลว คืน artboard ล้มเหลวพร้อม export error ปิด config สำเนาพิกัด และการคืน view ถัดไปเมื่อ view แรกผิดพลาด แต่ยังไม่ได้รัน
+- งานค้าง: ตรวจคำสั่ง fitin และภาพที่เห็นก่อน JPG แรกใน Single/Batch รวมเอกสารหลายหน้าต่าง การคืนมุมมอง/active artboard และภาพ JPG ใน Illustrator ด้วยสำเนาและปลายทางทดสอบแยก
+
+## รับไฟล์ DEV เป็น GC-AutoCapture.js เวอร์ชัน 1.2.6 — 2026-12-15
+
+- State / หมวด: ชื่อไฟล์ส่งมอบและเลขเวอร์ชัน
+- หลักฐานก่อนแก้: ผู้ใช้ยืนยันไฟล์ DEV สำเร็จและกำหนด 1.2.6 พร้อมขอชื่อไฟล์เดิม; ไฟล์จริงก่อนแยกสำเนาชื่อ GC-AutoCapture.js (ต่างจากชื่อสะกดเก่าใน AGENTS.md) ปัจจุบันไฟล์ต้นชื่อนี้ไม่มีใน working tree และ DEV ยังแสดง 1.2.5
+- วิธีแก้: ย้าย GC-AutoCapture-EPS-Select-DEV.js กลับเป็น GC-AutoCapture.js แล้วตั้ง CONFIG.uiVersion=1.2.6 ปรับ README, version-history.txt และ test loaders ทั้งสองให้ใช้ชื่อหลัก คงประวัติ DEV ใน HANDOFF/CHANGELOG เดิมไว้
+- ผลตรวจจริง: ตรวจ source ชื่อไฟล์ จุดอ้างอิงและ diff พร้อม git diff --check; Not tested โดย agent ไม่ได้เรียกสคริปต์ ชุดทดสอบ หรือ Illustrator การยืนยันพร้อมใช้เป็นคำยืนยันของผู้ใช้ ไม่ใช่ผลทดสอบใหม่ของ agent
+- งานค้าง: ไม่มีการ commit/push/tag หรือติดตั้งลง Illustrator ในงานนี้; การตรวจ runtime ที่ระบุไว้ก่อนหน้ายังไม่มีผลรันจาก agent สำหรับเวอร์ชัน 1.2.6
+
+## สำเนา OID DEV อ่านวัตถุที่คัดลอกโดยไม่ผูก Variable — 2026-12-15
+
+- State / หมวด: S4 การจับคู่ Name/OID; สำเนาสำหรับผู้ใช้ทดสอบ
+- หลักฐานก่อนแก้: ผู้ใช้รายงานลบงานกรอบ 2–6 แล้ว copy N1 มาวางโดยไม่ผูก Variable ใหม่ ได้ EmptyOID ทั้งที่ยังมี contents; โค้ดหลักเก็บเฉพาะ Variable bindings และ fallback Layer OID จึงไม่เก็บ TextFrame ชื่อ N1_OID ที่ไม่มี binding นอก Layer OID
+- วิธีแก้: สร้าง GC-AutoCapture-OID-DEV.js จาก working copy ปัจจุบัน แสดง AutoCapture OID DEV v1.2.6; เพิ่มแหล่งชื่อวัตถุ N[digits]_OID/N[digits]-OID รวม Group/sublayer ทั่วเอกสารระหว่าง Variable กับ Layer OID เก็บรายการแบบ lazy ครั้งเดียวต่อ Job และใช้ helper ตำแหน่ง/เกณฑ์ OID เดิม ไม่เทียบเลข N กับเลขกรอบ
+- กติกาทดลอง: ไปแหล่งถัดไปเฉพาะเมื่อไม่มี candidate หรือทุก candidate ว่าง หากแหล่งก่อนผิดรูปแบบ/ความยาว/กำกวม/ซ้อนให้คงผลเดิม; ค่าว่างเดิมยังทำให้ข้ามเมื่อแหล่งถัดไปไม่มีวัตถุ ใช้ Variable ที่ถูกต้องก่อนสำเนาชื่อ OID เสมอ บันทึก Source=Named OID text หรือ Layer OID เมื่อ fallback สำเร็จ
+- ผลตรวจจริง: Not tested; ตรวจ source และ diff พร้อม git diff --check เท่านั้น เพิ่ม tests/oid-fallback.test.js โดยยังไม่รัน ไม่เรียกสคริปต์หรือ export จริง; เทียบ SHA256 ของไฟล์หลักก่อน/หลังเพื่อยืนยันว่าไม่ได้แก้ไฟล์หลักในงานนี้
+- งานค้าง: ผู้ใช้ทดสอบสำเนาใน Illustrator กับเคสกรอบ 1–6 และ binding ว่างค้างอยู่ ตรวจชื่อจริงหลัง copy ตำแหน่ง contents, log และ PNG รวมกรอบ OID เดียวกัน ใช้เอกสารสำเนาและปลายทางแยก ยังไม่ commit/push หรือติดตั้งสำเนา
+
+## OID DEV เพิ่มข้อความไม่มีชื่อเป็นวิธีที่ 3 — 2026-12-15
+
+- State / หมวด: S4 การจับคู่ OID จาก contents โดยไม่ผูก Variable และไม่มีชื่อวัตถุ
+- หลักฐานก่อนแก้: สำเนา DEV รองรับ Variable, ชื่อวัตถุ OID และ Layer OID แต่ TextFrame ไม่มีชื่อที่อยู่นอก Layer OID ไม่อยู่ในรายการค้นหา ผู้ใช้ขอรองรับและระบุให้เป็นวิธีที่ 3
+- วิธีแก้: เพิ่ม unnamed candidate collection แบบ lazy ต่อ Job ทั่วเอกสาร รวม Group/sublayer; รับเฉพาะ TextFrame ที่ name ว่างหรือมีแต่ whitespace และ contents ผ่านเกณฑ์ OID ใช้ getOidValueStatus() ร่วมกับ matcher เดิมเพื่อรักษากฎรูปแบบและความยาว ตั้งลำดับ Variable > Named OID text > Unnamed OID text > Layer OID
+- กติกา: หาก source ก่อนหน้าไม่มีหรือทุกค่าว่างจึงค้นต่อ วิธีไม่มีชื่อไม่นับข้อความทั่วไปหรือค่าผิดเกณฑ์ และรักษา empty skip เดิมเมื่อไม่พบ candidate; valid หลายรายการยังเป็น EmptyOID แม้ค่าเท่ากัน ไม่มี fallback ไป Layer เมื่อกำกวม/ซ้อน บันทึก Source=Unnamed OID text เมื่อใช้ค่าสำเร็จ
+- ผลตรวจจริง: Not tested; ตรวจ source และ diff พร้อม git diff --check เท่านั้น เพิ่ม mock cases สำหรับไม่มีชื่อใน Group/sublayer นอก OID, whitespace, ตำแหน่งและเลขกรอบ, ลำดับ source, ordinary text, duplicate, overlapping, empty skip และ Name gate โดยไม่รันชุดทดสอบหรือ Illustrator
+- งานค้าง: ตรวจใน Illustrator ด้วยเอกสารสำเนาและ output แยก โดยเฉพาะข้อความบาร์โค้ดที่อาจผ่านเกณฑ์เดียวกับ OID, ลำดับที่ 3 ก่อน Layer OID, source ใน log และ JPG/PNG จริง ยังไม่ commit/push
+
+## OID DEV จำกัดการค้น Variable ตามจำนวนกรอบ — 2026-12-15
+
+- State / หมวด: S4 ประสิทธิภาพการค้น OID Variable
+- หลักฐานก่อนแก้: collectFrames() เก็บ frames.length และบันทึก Frames แล้ว แต่ collectOidVariableItems() ยังวน maxOidWorkNumber * 2 เสมอ ทำให้ไฟล์มี 6 กรอบยังค้น 32 ชื่อ ผู้ใช้รับทราบข้อจำกัดกรณีเลข Variable เกินจำนวนกรอบและขอทดลองปรับ
+- วิธีแก้: ส่ง frames.length ก่อนข้ามกรอบเข้า helper และใช้ Math.min(frameCount, CONFIG.maxOidWorkNumber) เป็นเพดานเลข N คงทั้ง _OID/-OID และการข้ามชื่อที่หาไม่พบ เพิ่ม OIDVAR RANGE พร้อม Frames/MaxWorkNumber/LookupNames ใน debug และ OIDVariableMax ใน JOB INFO
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และ git diff --check เท่านั้น ปรับ fixtures เดิมให้ทดสอบ source priority ด้วย binding ภายในช่วง และเพิ่มกรณี 6 กรอบ/12 lookup, ข้าม 5 กรอบยังค้นถึง N6, เกิน 16 กรอบ, custom config, ศูนย์กรอบ และ N12 ในไฟล์กรอบเดียวโดยไม่รันชุดทดสอบหรือ Illustrator
+- ข้อจำกัด/งานค้าง: Variable เลขเกินจำนวนกรอบไม่ถูกค้น แม้อยู่ในกรอบที่ส่งออก อาจใช้ fallback ชื่อวัตถุ/ไม่มีชื่อ/Layer OID ได้เฉพาะเมื่อพบข้อมูลตรงเงื่อนไข ตรวจความเร็วจริง log และภาพด้วยไฟล์สำเนาและปลายทางแยก ยังไม่ commit/push
+
+## OID DEV ย้ายข้อความไม่มีชื่อมาเป็นวิธีแรก — 2026-12-15
+
+- State / หมวด: S4 ลำดับแหล่ง OID และการเลื่อนค้น Variable เมื่อจำเป็น
+- หลักฐานก่อนแก้: prepareExports() รวบรวม Variable ก่อนตรวจกรอบและเลือก Variable > Named > Unnamed > Layer OID ผู้ใช้ขอย้ายวิธีที่ 3 มาเป็นวิธีที่ 1
+- วิธีแก้: ใช้ลำดับ Unnamed OID text > OID Variable > Named OID text > Layer OID หลังตรวจ Name marker เดิม; เปลี่ยน oidItems เป็น lazy collection รวบรวมครั้งเดียวเมื่อมีกรอบต้องใช้วิธีที่ 2 หากทุกกรอบไม่ต้องค้น Variable บันทึก OIDVAR SKIPPED คง frame-count cap เดิมและ OIDVariableMax เป็นเพดานใน session log
+- พฤติกรรม: unnamed ที่ผ่านเกณฑ์หนึ่งรายการมีสิทธิ์ก่อน Variable/ชื่อ OID แม้ค่าต่างกัน; หลายรายการยังเป็นกำกวมและไม่เลื่อนไป source อื่น ข้อความไม่มีชื่อที่ผิดเกณฑ์ไม่นับเป็น candidate ตามเดิม
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และ git diff --check เท่านั้น ปรับ assertions ลำดับและเพิ่มกรณี unnamed ไม่อ่าน Variable, กำกวมไม่อ่าน Variable และ mixed-source หลายกรอบรวบรวม Variable ครั้งเดียว โดยไม่รันชุดทดสอบหรือ Illustrator
+- งานค้าง: ตรวจ source/OID ใน log เมื่อ unnamed ต่างจาก binding, ข้อความบาร์โค้ดที่ผ่านเกณฑ์, ความเร็วจริงและ JPG/PNG ใน Illustrator ใช้สำเนาและ output แยก ยังไม่ commit/push
+
+## สำเนาใหม่จากไฟล์หลัก อ่าน OID contents ก่อน — 2026-12-15
+
+- State / หมวด: S4 จับคู่ OID และลดการค้นแหล่งข้อมูลที่ไม่จำเป็น
+- หลักฐานก่อนแก้: ผู้ใช้รายงาน OID DEV ช้ามาก ขอสำเนาใหม่ ยกเลิกแหล่งชื่อวัตถุ OID และใช้ contents ที่ผ่านเกณฑ์ก่อน ต่อมายืนยันให้สร้างจากไฟล์หลัก; ยังไม่มีหลักฐานระบุ API ที่เป็นสาเหตุความช้า
+- วิธีแก้: คัดลอก GC-AutoCapture.js เป็น GC-AutoCapture-OID-Content-DEV.js; เพิ่มตัวกรอง contents โดยไม่อ่านชื่อวัตถุใน collector เดิม รวม Group/sublayer เก็บครั้งเดียวเมื่อกรอบผ่าน Name gate; ใช้ OID contents > Variable > Layer OID ไม่มี named-object source; Variable คงช่วง N1–N16 จากไฟล์หลักแต่ย้ายมาอ่านแบบ lazy ครั้งเดียวเมื่อจำเป็น ตั้งชื่อหน้าต่างแยกโดยคงเลขเวอร์ชันจากไฟล์หลัก
+- พฤติกรรม: ใช้เกณฑ์รูปแบบ/ความยาวและตำแหน่งกรอบเดิม กำกวมหรือกรอบซ้อนไม่ fallback; empty binding และ Layer fallback คงกฎไฟล์หลัก ไม่ยก frame-count cap หรือกฎ fallback จาก OID DEV มาใช้
+- ผลตรวจจริง: Not tested ตามคำขอ ไม่รันสคริปต์ ชุดทดสอบ หรือ Illustrator; ตรวจ source/diff และ git diff --check เพิ่ม tests/oid-content.test.js โดยยังไม่รัน เทียบ SHA256 ของไฟล์หลักและ OID DEV เดิมก่อน/หลัง
+- งานค้าง: ตรวจความเร็วจริงและ source/OID ใน log ด้วยสำเนา EPS/ปลายทางแยก โดยเฉพาะบาร์โค้ดหรือข้อความอื่นที่ผ่านเกณฑ์ร่วมกัน รวม JPG/PNG และการคืนสถานะ ยังไม่ commit/push
+
+## ลบ OID DEV และเตรียม Libre Barcode decoder — 2026-12-16
+
+- State / หมวด: helper สำหรับใช้งานอนาคต และเลิกใช้สำเนาทดลอง OID
+- หลักฐานก่อนแก้: มี GC-AutoCapture-OID-DEV.js กับ tests/oid-fallback.test.js และ debug mock target --oid-dev; ไฟล์หลักมีเพียงการตรวจฟอนต์ barcode ยังไม่มี decoder พบตัวอย่าง decodeLibre128 ใน Libre_Barcode_128_Decode_Test.jsx ที่เปิดอยู่ใน IDE
+- วิธีแก้: ลบสำเนาและ suite เฉพาะ DEV ปรับ debug suite ให้ใช้ไฟล์หลัก ลบคำแนะนำ DEV ปัจจุบันใน README โดยเก็บประวัติใน CHANGELOG/HANDOFF; เพิ่ม decodeLibre128(raw) ภายใน IIFE ของไฟล์หลัก ใช้ glyph mapping จาก Libre Barcode encoder ตรวจ Start/Stop และ modulo-103 checksum รองรับ A/B/C, switching, SHIFT และ FNC1 (ASCII GS) ปฏิเสธ FNC2/FNC3/FNC4 และข้อมูลผิดผ่าน Error
+- การเชื่อมต่อ: helper รับ string ตรง ๆ ไม่ trim ไม่เข้าถึง Illustrator DOM ไม่ตรวจฟอนต์และยังไม่มี production caller; ไม่เปลี่ยนวิธีเลือก OID หรือเพิ่มขั้นตอนใน export
+- ผลตรวจจริง: Not tested; ตรวจเนื้อหา แหล่ง glyph mapping จุดอ้างอิง และ diff เท่านั้น เพิ่ม tests/barcode-decode.test.js โดยไม่รัน; git diff --check ยังพบ trailing whitespace เดิมในบรรทัด log ของไฟล์หลัก
+- งานค้าง: เมื่อได้รับคำสั่งให้ทดสอบจึงรัน decoder fixtures และตรวจ TextFrame ที่ encode จริงใน Illustrator ก่อนนำไปใช้กับ OID; ยังไม่ยืนยันภาพ barcode หรือคุณภาพการสแกน ยังไม่ commit/push
+
+## กำหนดจุดเรียก decode สำหรับ TextFrame ชื่อท้าย BC — 2026-12-16
+
+- State / หมวด: helper สำหรับใช้งานอนาคต / ตรวจคุณสมบัติวัตถุ barcode
+- หลักฐานก่อนแก้: decodeLibre128(raw) รับ string โดยไม่รู้ชื่อหรือฟอนต์ของวัตถุ ผู้ใช้ยืนยันว่า -BC / _BC หมายถึงชื่อ TextFrame เช่น N1-BC ไม่ใช่ชื่อ Layer; prepareExports() ตรวจ suffix และฟอนต์ของ Name marker อยู่แล้ว
+- วิธีแก้: เพิ่ม decodeBarcodeTextFrame(item) ตรวจ typename เป็น TextFrame และชื่อท้าย -BC / _BC แบบไม่แยกตัวพิมพ์ ใช้ hasRequiredBarcodeFont() ตรวจทุกอักขระตาม CONFIG ก่อนส่ง contents โดยไม่ trim เข้า core; throw Error เมื่อคุณสมบัติไม่ผ่านและส่งต่อ Error จาก core ไม่แก้ข้อความหรือชื่อวัตถุ
+- การเชื่อมต่อ: helper อยู่ใน IIFE และยังไม่ถูกเรียกจาก prepareExports() หรือลูปส่งออกตามคำขอเดิมที่เตรียมไว้ใช้ในอนาคต; ไม่เปลี่ยนกฎเลือก OID
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และจุดเรียกเท่านั้น เพิ่มกรณี mock ของชื่อทั้งสองแบบ ตัวพิมพ์เล็ก ชื่อ/ชนิดผิด ฟอนต์ผสม สไตล์ผิด อ่านฟอนต์ไม่ได้ ค่าว่าง checksum ผิดและการคงข้อความ โดยไม่รัน; git diff --check ยังพบ trailing whitespace เดิมในบรรทัด export log
+- งานค้าง: เมื่อได้รับคำสั่งให้ทดสอบจึงรัน tests/barcode-decode.test.js และตรวจ TextFrame จริงใน Illustrator ก่อนเชื่อมเข้าขั้นตอนใช้งาน ยังไม่ยืนยันผล decode จากไฟล์งานจริงและไม่ commit/push
+
+## สำเนาทดลองหา OID จาก barcode decode ภายในกรอบ — 2026-12-16
+
+- State / หมวด: S4 การจับคู่ OID / สำเนาทดลองใช้ decoder
+- หลักฐานก่อนแก้: ไฟล์หลักมี decodeLibre128() และ decodeBarcodeTextFrame() แต่ยังไม่ถูกเรียกจาก prepareExports(); ผู้ใช้ขอสร้างสำเนาเพื่อหา OID จาก barcode ภายในกรอบ โดยยืนยันก่อนหน้าว่า suffix BC เป็นชื่อวัตถุ TextFrame
+- วิธีแก้: สร้าง GC-AutoCapture-OID-Decode-DEV.js จากไฟล์หลัก ตั้ง uiTitle แยกและคง uiVersion; เพิ่ม collector TextFrame ชื่อท้าย -BC/_BC รวม Group/sublayer แบบ parent-aware และเก็บครั้งเดียวหลัง Name gate; จับคู่ด้วยจุดกึ่งกลางตามกฎขอบเดิม ตรวจจำนวน candidate และกรอบซ้อนก่อน decode แล้วตรวจ format/ความยาว OID โดยไม่ trim หรือแปลงเป็น number
+- พฤติกรรม: หนึ่ง barcode ที่ valid เป็นแหล่งแรกก่อน Variable/Layer OID; ไม่มี barcode ในกรอบจึงรวบรวม Variable แบบ lazy ครั้งเดียวและใช้ fallback ตามไฟล์หลัก; barcode ผิดฟอนต์/checksum/decode/format/length หรือหลายวัตถุ/กรอบซ้อนให้ข้ามพร้อมเหตุผล ไม่เดา OID จากแหล่งอื่น ยังคง Name gate, เลขกรอบเดิม, การส่งออกและ restore; ไม่แก้ contents ของ TextFrame
+- Log: เพิ่มขั้น COLLECT_BARCODE_TEXT / MATCH_BARCODE_OID ใน debug และ OID SOURCE พร้อม Source=Barcode decode สำหรับรายการที่สำเร็จ เหตุผลข้ามอยู่ใน SKIPPED เดิม
+- ผลตรวจจริง: Not tested; ไม่รันสคริปต์ ชุดทดสอบ หรือ Illustrator ตรวจ source/diff และจุดอ้างอิง เพิ่ม tests/oid-decode.test.js สำหรับ decode จริงผ่าน mock, nested/flattened collections, ศูนย์นำหน้า, priority, mixed fallback, ชื่อ Layer ไม่ใช่ชื่อวัตถุ, checksum/ฟอนต์/format/length ผิด, หลาย barcode, กรอบซ้อน, ขอบร่วม, barcode นอกกรอบ, empty-binding, Name gate และเลขกรอบไม่เลื่อน โดยยังไม่รัน; ตรวจ SHA256 ไฟล์หลักก่อน/หลัง; git diff --check ยังพบ trailing whitespace เดิมของไฟล์หลัก
+- งานค้าง: เมื่อได้รับคำสั่งให้ทดสอบจึงรัน mock และตรวจสำเนา EPS/ปลายทางแยกใน Illustrator เพื่อยืนยัน OID จริง source/reason ใน log, collections, ความเร็ว, JPG/PNG และการคืนสถานะ ยังไม่ commit/push
+
+## ยกเลิก Name marker ใน OID Decode DEV — 2026-12-17
+
+- State / หมวด: S4 เตรียมแผนส่งออก / ลดการตรวจวัตถุซ้ำรายกรอบ
+- หลักฐานก่อนแก้: prepareExports() ค้น Layer Name/NAME เรียก collectNameMarkers() แล้วทุกกรอบไล่ marker ทั้งหมด อ่าน geometricBounds ตรวจกรอบซ้อนและฟอนต์ BC ก่อนหา OID; ผู้ใช้ยืนยันทุกไฟล์มี Layer Name และสั่งยกเลิกการหา Name marker
+- วิธีแก้: เฉพาะ GC-AutoCapture-OID-Decode-DEV.js ลบ collector ที่ไม่ใช้แล้ว การค้น Layer Name สำหรับ marker และเงื่อนไข hasName/ambiguousName/invalidBarcodeFont พร้อมขั้น COLLECT_NAME_MARKERS ทุกกรอบเข้าสู่ Layer OID → Variable → Barcode decode โดยตรง
+- พฤติกรรม: ไม่ข้ามกรอบเพราะ marker หาย/ฟอนต์ผิด/อยู่ในกรอบซ้อนอีกต่อไป ยังคงกฎ candidate, empty/invalid/ambiguous OID, การจับตำแหน่งและกรอบซ้อนของ OID, เลขกรอบเดิม และตรวจฟอนต์/checksum เมื่อใช้ barcode decode; barcode scan ยังรวม Layer Name และ refresh live text ของ SKU ที่ตั้งไว้ยังคงเดิม
+- ผลตรวจจริง: Not tested; ไม่รันสคริปต์ ชุดทดสอบ หรือ Illustrator ตรวจ source/diff/จุดอ้างอิงและ whitespace ของไฟล์ DEV กับ tests/oid-decode.test.js เพิ่ม/ปรับ mock ครบทั้งสามแหล่งเมื่อไม่มี marker, ไม่มี Layer Name, ฟอนต์ marker ผิด, marker ซ้อน และเลขกรอบหลัง barcode ผิด โดยยังไม่รัน; git diff --check ยังพบ trailing whitespace เดิมใน log ของไฟล์หลัก
+- งานค้าง: ต้องวัดเวลาจริงและตรวจแผน OID/จำนวนกรอบ/ภาพส่งออกใน Illustrator โดยใช้สำเนาและปลายทางทดสอบแยก ยังไม่ยืนยันว่าความช้าส่วนอื่นหายไป ไม่ commit/push
+
+## Decode DEV ใช้ Group N และ A1 จับกรอบ — 2026-12-17
+
+- State / หมวด: S4 จับคู่ชิ้นงานกับกรอบและหา OID / ลดขอบเขตค้นและลบโค้ดที่เลิกใช้
+- หลักฐานก่อนแก้: DEV ใช้ Layer OID → Variable → barcode ทั้งเอกสาร; ผู้ใช้ยืนยัน Layer Name ชื่อตรงตัว มี Group N[ตัวเลข] ที่มี TextFrame หมายถึงมีชิ้นงาน เลข N ไม่ตรงเลขกรอบเสมอ แต่ TextFrame N[เลข Group]-A1 หรือ _A1 อยู่ในกรอบเสมอ หนึ่ง Group ต่อหนึ่งกรอบ และ BC ใช้เลขตรง Group; ไม่มีข้อความอื่นใน Group ที่ผ่านเกณฑ์ OID โดยตรง
+- วิธีแก้: รวบรวม Group/TextFrame เฉพาะใต้ Layer Name ครั้งเดียว แยก Group ชื่อซ้ำด้วย record วัตถุและใช้ Group N ใกล้ที่สุดเป็นเจ้าของข้อความเมื่อซ้อน; เก็บเฉพาะ A1/BC ที่เลขตรง Group อ่านพิกัด A1 ครั้งเดียวแล้วเทียบกรอบด้วยตัวเลขที่เก็บไว้ อ่าน contents ที่ไม่ใช่ BC ภายใน Group ก่อน ไม่พึ่งชื่อ OID/binding แล้ว decode BC ที่ตรงชื่อเมื่อไม่มีค่าผ่านเกณฑ์
+- กติกา: ค่าซ้ำเหมือนกันนับครั้งเดียว ค่าต่างกันข้าม; A1 ต้องหนึ่งตัวและระบุกรอบเดียว กรอบไม่มีชิ้นงานหรือหลาย Group ชี้กรอบเดียวข้ามพร้อมเหตุผล Group ที่ A1 ผิดมี WARNING ระบุชื่อและเหตุผล กรอบที่ระบุได้ถูกบล็อกไว้ ไม่เดาจับจาก N/Group bounds/ตำแหน่ง BC; ไม่ส่งออก EmptyOID และไม่เลื่อนเลขกรอบเมื่อข้าม
+- Cleanup: ลบ findNamedGroup, collectOidVariableItems, collectOidLayerTextFrames, findOrderIdAtPosition, containsItemCenter, readBarcodeScanProperty, logBarcodeScanProfile, collectBarcodeTextFrames, findDecodedOrderIdAtPosition พร้อม maxOidWorkNumber/barcodeScanTiming ใน DEV; คง readTextVariable/getJobInfo สำหรับ DATE/SKU และ helpers ที่ยังใช้ใน UI/ส่งออก/restore; ลบสาขา log EmptyOID ที่ไม่มี caller เส้นทางใหม่
+- Log: ขั้น COLLECT_NAME_WORK_GROUPS และ MAP_GROUP_A1 แทนการค้นเก่า; OID SOURCE ระบุ Group contents หรือ Group barcode decode พร้อม Group; ยังคงเวลาขั้นรวมและ debug หลายปลายทาง ไม่มี profiler อ่าน native properties รายครั้งแล้ว
+- ผลตรวจจริง: Not tested; ไม่รัน script/tests/Illustrator ตรวจ source/diff/จุดอ้างอิงและ helper ที่ไม่มีการอ้างถึง ปรับ tests/oid-decode.test.js สำหรับการจับกรอบสองรูปแบบชื่อ A1, ลำดับ N ไม่ตรงกรอบ, OID ไม่มีชื่อ, ข้อมูลซ้ำ/ขัดกัน, BC นอกกรอบ/เลขผิด/ฟอนต์หรือ checksum ผิด, กรอบว่าง/ซ้อน, Group ชื่อซ้ำ/ซ้อน, ขอบร่วม, อ่านข้อมูลผิดพลาด และเลขกรอบไม่เลื่อน โดยยังไม่รัน; tests/debug-timing.test.js คงการตรวจเวลาแต่เอากรณี profiler เก่าออก ตรวจ hash ไฟล์หลักและ whitespace ไฟล์ใหม่ ชุด git diff --check ยังมี trailing whitespace เดิมใน log ของไฟล์หลัก
+- งานค้าง: ตรวจ EPS สำเนาใน Illustrator ให้ยืนยัน Layer/Group structure จริง จำนวนกรอบ/OID/source/reason, API collection traversal, เวลา, JPG/PNG และการคืนสถานะ โดยใช้ output แยก ยังไม่ commit/push
+
+## รับ Group/A1 เป็นไฟล์หลัก v1.2.6 — 2026-12-17
+
+- State / หมวด: ไฟล์ส่งมอบและเวอร์ชัน / รับ logic จาก DEV
+- หลักฐานก่อนแก้: ผู้ใช้ระบุว่าพร้อมเป็น version 1.2.6; DEV ใช้ Group/A1 กับ contents/BC แล้ว แต่ไฟล์หลักยังใช้ Name marker และ OID Variable/Layer OID แบบเดิม แม้แสดงเลข 1.2.6 เช่นกัน
+- วิธีแก้: นำ source DEV ล่าสุดมาเป็น GC-AutoCapture.js ตั้ง uiTitle=AutoCapture และคง uiVersion=1.2.6 เก็บสำเนา DEV อ้างอิงไว้; ให้ tests/oid-decode.test.js โหลดไฟล์หลัก ปรับ README ส่วนการใช้งาน กฎ OID/helpers/decode/manual checks และ version-history.txt ใต้ v1.2.6 ตามพฤติกรรมที่รับไว้ ไม่เปลี่ยนชื่อไฟล์หลักเป็น .jsx
+- พฤติกรรมไฟล์หลัก: Layer Name ชื่อตรงตัว → Group N ที่มี TextFrame → N-A1/N_A1 จับกรอบ → contents ใน Group → N-BC/N_BC decode สำรอง; ไม่ใช้ OID Variable/Layer OID อีก ส่วน metadata Variables, UI/export/restore คงจาก DEV ที่รับไว้
+- ผลตรวจจริง: Not tested โดย agent; ตรวจ source/diff จุดอ้างอิง helper/ไฟล์หลักและเลขเวอร์ชันเท่านั้น git diff --check ผ่าน การรับเวอร์ชันจากผู้ใช้ไม่ใช่ผลรัน automated tests หรือ Illustrator ในรอบนี้ ไม่มี commit/tag/push
+- งานค้าง: ยืนยันภาพและเวลาใน Illustrator ตาม checklist ปัจจุบันด้วยสำเนา EPS/output แยก และรันชุดทดสอบเมื่อผู้ใช้สั่ง ยังไม่มีผลทดสอบรอบใหม่
+
+## A1 หลายตัวใน Group ย่อยของชิ้นงานเดียว — 2026-12-17
+
+- State / หมวด: S4 จับกรอบจาก A1 / เงื่อนไขกำกวมเข้มเกินโครงสร้างจริง
+- หลักฐานก่อนแก้: ผู้ใช้ส่งภาพ Name > N1 > Group ย่อยชื่อ 1 หลายชุด แต่ละชุดมี N1-A1 และ log SKIPPED Frame[1] Reason=Group=N1 | Multiple matching A1 TextFrames; matchWorkGroupFrames() ปฏิเสธทันทีเมื่อ anchors.length > 1 ก่อนตรวจว่าทั้งหมดอยู่กรอบเดียวกันหรือไม่ ภาพ Layer ยังไม่ยืนยันตำแหน่งบนหน้ากระดาษ
+- วิธีแก้: main และ DEV ยกเลิกการปฏิเสธตามจำนวน A1 นับจำนวนกรอบที่จุดกลางของ A1 แต่ละตัวอยู่ภายใน พร้อมเก็บกรอบที่พบแบบไม่ซ้ำ ยอมรับเมื่อทุก A1 จับได้หนึ่งกรอบและเป็นกรอบเดียวกันทั้งหมด; อ่าน bounds หนึ่งครั้งต่อตัวตามเดิม
+- กติกา: A1 ตัวใดอยู่นอกทุกกรอบ อยู่ในกรอบซ้อน หรืออ่านพิกัดไม่ได้ให้ข้าม Group แม้ตัวอื่นถูกต้อง; ถ้าแต่ละ A1 ชี้คนละกรอบใช้เหตุผล A1 TextFrames point to different frames กรอบที่ระบุได้ทั้งหมดถูกบล็อกไว้ ไม่เลือก A1 ตัวแรกหรือเดาจาก Group name; กฎ OID และหนึ่ง Group ต่อหนึ่งกรอบคงเดิม
+- ผลตรวจจริง: Not tested; ตรวจภาพ/log ที่ผู้ใช้ส่ง source และ diff เท่านั้น ปรับ/เพิ่ม fixtures ของหลาย A1 ใน Group ย่อยชื่อ 1, -A1/_A1 ร่วมกัน, contents/BC สำรอง, คนละกรอบ, บางตัวอยู่นอกกรอบทั้งสองลำดับ, พิกัดอ่านไม่ได้ และกรอบซ้อน โดยไม่รันสคริปต์ ชุดทดสอบ หรือ Illustrator; git diff --check ผ่าน
+- งานค้าง: เปิด EPS สำเนาเพื่อยืนยันตำแหน่ง A1 ทุกตัวในไฟล์ที่รายงาน หากอยู่กรอบเดียวต้องเตรียมส่งออกได้ แล้วตรวจ OID/source และภาพจริงด้วย output แยก ยังไม่ commit/push
+
+## DEV ทดลอง A1 ตัวแรก — 2026-12-17
+
+- State / หมวด: S4 จับกรอบ / ทดลองลด native bounds reads
+- หลักฐานก่อนแก้: DEV เก็บ A1 ทุกตัวและอ่าน geometricBounds/เทียบกรอบทุกตัวเช่นเดียวกับ main ผู้ใช้ขอให้ DEV ใช้ตัวแรกที่พบเพื่อทดสอบความไว
+- วิธีแก้: เฉพาะ DEV เก็บ matching A1 ตัวแรกต่อ Group ตามลำดับ pageItems แบบเดินลง Group ย่อย แล้ว matchWorkGroupFrames() อ่าน group.anchors[0] เท่านั้น ลดลูป anchor/การสะสมกรอบข้ามหลาย A1; MAP_GROUP_A1 ระบุ A1Mode=FIRST ยังเดินโครงสร้างต่อเพื่อหา OID contents/BC
+- พฤติกรรม: ไม่ตรวจ A1 ตัวหลังแม้ชี้คนละกรอบหรือพิกัดผิด แต่ตัวแรกต้องจับได้กรอบเดียว หากตัวแรกผิดให้ข้ามโดยไม่ลองตัวอื่น คงกฎขอบร่วม กรอบซ้อน OID และ export/restore; ไฟล์หลักยังตรวจทุก A1
+- ผลตรวจจริง: Not tested; ตรวจ source/diff และจุดอ้างอิงเท่านั้น เพิ่ม tests/first-a1-dev.test.js สำหรับ traversal, การเก็บข้อมูลหลัง A1, การไม่อ่านตัวหลัง, first failure ไม่ fallback, กรอบซ้อน และขอบร่วม โดยไม่รัน; ตรวจ SHA256 ไฟล์หลักก่อน/หลังและ git diff --check
+- งานค้าง: ผู้ใช้เทียบเวลา MAP_GROUP_A1 และเวลารวมกับ main ด้วย EPS สำเนา/output แยก ตรวจว่า A1 ตัวแรกตามลำดับ collection ระบุกรอบถูกต้อง ยังไม่ยืนยันความเร็วหรือภาพใน Illustrator และไม่ commit/push
+
+## ใช้ first-A1 เป็นไฟล์หลัก v1.3.0 — 2026-12-17
+
+- State / หมวด: ส่งมอบเวอร์ชัน / รับผลทดลองความเร็วจากผู้ใช้
+- หลักฐานก่อนแก้: main v1.2.6 ตรวจพิกัด A1 ทุกตัว ส่วน DEV ใช้ตัวแรกและระบุ A1Mode=FIRST; ผู้ใช้รายงานว่า DEV เร็วกว่าและสั่งเปลี่ยนเป็น 1.3.0 ไม่มีตัวเลข benchmark แนบในข้อความนี้
+- วิธีแก้: นำ DEV first-A1 มาเป็น GC-AutoCapture.js ชื่อหน้าต่าง AutoCapture v1.3.0 และปรับเลขสำเนา DEV เป็น 1.3.0 คง Group/contents/BC, export และ restore ตามเดิม; อัปเดต README/version-history พร้อมเก็บประวัติ 1.2.6 เดิม
+- กติกา: A1 ตัวแรกตามลำดับ pageItems/Group traversal เป็นตัวจับกรอบเพียงตัวเดียว ไม่อ่านพิกัด A1 ถัดไปแม้ผิดหรือชี้คนละกรอบ หากตัวแรกผิดให้ข้ามโดยไม่ลองตัวอื่น ยังปฏิเสธกรอบซ้อนของตัวแรกและหลาย Group ชี้กรอบเดียวกัน
+- ชุดทดสอบ: ปรับ tests/oid-decode.test.js ให้ยอมรับ later-anchor errors/conflicts และคง first-anchor rejection; เปลี่ยนชื่อ first-a1-dev.test.js เป็น first-a1.test.js โหลด main โดยค่าเริ่มต้นและเลือก DEV ด้วย --dev โดยไม่รัน
+- ผลตรวจจริง: Not tested โดย agent; ความเร็วอ้างตามรายงานผู้ใช้ ตรวจ source/diff/version/จุดอ้างอิง helper และ git diff --check เท่านั้น ไม่มีผลทดสอบ automated หรือ Illustrator ใหม่ ไม่มี commit/tag/push
+- งานค้าง: รันชุดทดสอบเมื่อผู้ใช้สั่ง และตรวจภาพ/OID/กรอบที่เลือกใน Illustrator ด้วยสำเนา EPS/output แยก โดยเฉพาะกรณี A1 ตัวแรกผิดแต่ตัวหลังถูกต้อง
+
+## ลบสำเนา DEV ก่อนผู้ใช้ commit — 2026-12-17
+
+- State / หมวด: เตรียมส่งมอบ / ลบไฟล์ทดลองและจุดอ้างอิงที่เลิกใช้
+- หลักฐานก่อนแก้: ผู้ใช้สั่งลบ dev ก่อน commit; มี GC-AutoCapture-OID-Decode-DEV.js เป็น untracked file, first-a1.test.js มี --dev และ debug-timing.test.js โหลดสำเนา DEV; oid-content.test.js เป็น suite เก่าที่โหลด GC-AutoCapture-OID-Content-DEV.js ซึ่งไม่มีใน working tree
+- วิธีแก้: ลบสำเนา Decode DEV และ suite OID Content DEV ที่กำพร้า ปรับ first-a1/timing fixtures ให้โหลด GC-AutoCapture.js โดยตรง ลบคำแนะนำเรียก DEV ปัจจุบันใน README โดยคงประวัติใน CHANGELOG/HANDOFF
+- ผลตรวจจริง: Not tested; ตรวจรายการไฟล์ จุดอ้างอิงและ diff พร้อม git diff --check เท่านั้น ไม่รัน script/tests/Illustrator ไม่แก้ logic ไฟล์หลักและไม่ commit/stage/push
+- งานค้าง: ผู้ใช้ดำเนินการ commit; ผลรันชุดทดสอบและภาพ/เวลาใน Illustrator ยังเป็นข้อจำกัดที่บันทึกไว้เดิม

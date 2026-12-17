@@ -1,6 +1,18 @@
 GC-AutoCapture History
 บันทึกเวอร์ชันของ GC-AutoCapture
 
+
+v1.3.0
+
++ Fixed: รองรับ A1 ชื่อซ้ำใน Group ย่อย เมื่อ A1 ทุกตัวชี้กรอบเดียวกัน และข้ามเมื่อพิกัดผิดหรือชี้คนละกรอบ
++ Added: Batch Preview แบบ TreeView สามารถ คลิกเพื่อเลือกรายไฟล์ >>> `เลือกทั้งหมด`/`ยกเลิกทั้งหมด`
++ Added: Fit Artboard in Window และคืนตำแหน่งมุมมองหลังจบหรือผิดพลาด
++ Changed: START/END EPS รองรับการกรอก SKU และ  EPS ทั้งมี/ไม่มี .eps รวม path สำหรับแยกชื่อซ้ำ
++ Changed: ปรับ Logic การจับคู่กรอบกับ OID ใช้ Group N ภายใต้ Layer Name และ N-A1/N_A1 ระบุกรอบ อ่าน OID จาก contents ใน Group ก่อน decode N-BC/N_BC สำรอง แม้ barcode อยู่นอกกรอบ
++ Removed: การหา OID จาก Variable/Layer OID และการสแกน barcode ทั้งเอกสาร
+
+.
+==========================================
 v1.2.5
 
 + changed: ยกเลิกการสร้าง folder วันที่อัติโนมัติ

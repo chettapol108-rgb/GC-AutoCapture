@@ -7,6 +7,169 @@ an English description and a short Thai summary for everyone on the team.
 
 ## Unreleased / ยังไม่ออกเวอร์ชัน
 
+### Removed / ลบ
+
+- Remove the retained `GC-AutoCapture-OID-Decode-DEV.js` copy before the user's commit. Make first-A1 and timing fixtures load the canonical main script only, remove the retired OID Content DEV fixture whose source is absent, and remove current DEV usage instructions while preserving historical records.
+  - **ไทย:** ลบสำเนา DEV และจุดเรียกใช้ที่เกี่ยวข้อง เหลือชุดตรวจไฟล์หลักสำหรับเตรียม commit
+  - **Validation (2026-12-17):** Not tested; static file/reference/diff review and `git diff --check` only. No script or mock execution; no commit or push performed.
+
+### Fixed / แก้ไข
+
+- Accept repeated matching A1 TextFrames inside a work Group when every anchor identifies the same single export frame. Remove the count-only rejection in both the main script and retained DEV copy. Reject any anchor outside all frames, inside overlapping frames, with unreadable bounds, or pointing to a different frame; keep every identifiable affected frame blocked.
+  - **ไทย:** รองรับ N1-A1 หลายตัวใน Group ย่อยเมื่อทั้งหมดอยู่กรอบเดียวกัน พร้อมแยกเหตุผลเมื่อ A1 ระบุกรอบไม่ตรงกัน
+  - **Validation (2026-12-17):** Not tested; inspected the supplied layer screenshot/error and reviewed source/diff only. Updated mock fixtures for repeated nested groups, mixed separators, contents/barcode fallback, differing frames and partially invalid anchors without execution. `git diff --check` passed; Illustrator positions, OIDs and image output remain unverified.
+
+### Changed / เปลี่ยน
+
+- Promote the first-A1 DEV implementation to the main script as version `1.3.0` after the user reported it was faster. Select the first matching `-A1`/`_A1` per work Group, do not inspect later anchor positions or retry them after a first-anchor failure, and retain `A1Mode=FIRST` in debug logs. Set both main and retained DEV versions to `1.3.0`; update current documentation, version history and mapping fixtures, and make the renamed `tests/first-a1.test.js` target the main script by default with optional `--dev` coverage.
+  - **ไทย:** ใช้วิธี A1 ตัวแรกจาก DEV เป็นไฟล์หลัก v1.3.0 ตามผลความเร็วที่ผู้ใช้รายงาน พร้อมปรับเอกสารและชุดทดสอบ
+  - **Validation (2026-12-17):** Not tested by the agent; user-reported speed improvement only, without recorded benchmark figures. Static source/diff/version/helper-reference review and `git diff --check` passed. Fixtures updated without execution; native Illustrator mapping, rendering and timing remain unverified by the agent. No commit or tag created.
+
+- Use only the first matching A1 TextFrame in collection traversal order in the DEV copy for a speed comparison. Retain one anchor per Group and read only its bounds; do not fall back to later anchors if the first fails. Keep overlap rejection for that anchor and mark `MAP_GROUP_A1` with `A1Mode=FIRST`. Leave the main script's all-anchor validation unchanged.
+  - **ไทย:** DEV ทดลองจับกรอบด้วย A1 ตัวแรก ไม่อ่านพิกัดตัวถัดไป พร้อมระบุโหมดใน log สำหรับเทียบเวลา
+  - **Validation (2026-12-17):** Not tested; static source/diff/reference review and `git diff --check` only. Added first-A1 mock fixtures without execution. Main-script SHA256 checked before/after; native traversal order, timing and Illustrator image output remain unverified.
+
+- Promote the Group/A1 implementation from OID Decode DEV to the canonical `GC-AutoCapture.js` at the user's acceptance of version `1.2.6`. Display `AutoCapture v1.2.6`, make group-planning fixtures load the main script, and update current usage, OID rules and version history. Retain the DEV copy as a development reference.
+  - **ไทย:** รับ logic Group/A1 และ contents/decode เป็นไฟล์หลัก v1.2.6 พร้อมปรับคู่มือและจุดโหลดชุดทดสอบ
+  - **Validation (2026-12-17):** Not tested by the agent; static source/diff, canonical-file/helper references and version review only. `git diff --check` passed. User acceptance is not an automated or Illustrator test result. No commit or tag created; Illustrator image output and performance remain unverified.
+
+- Replace OID Decode DEV's document-wide sources with work groups under the exact `Name` layer. Map each text-bearing `N[digits]` Group by its matching `-A1`/`_A1` TextFrame center, then read unique valid OID contents inside that Group or decode its matching `-BC`/`_BC` fallback, including off-frame barcodes. Preserve duplicate Group identities, reject mapping/value conflicts and skip unmapped frames without renumbering. Remove obsolete OID Variable/Layer, positional barcode and scan-profiling helpers/configuration; retain metadata Variables and export state handling.
+  - **ไทย:** DEV จับกรอบจาก A1 ของแต่ละ Group แล้วอ่าน OID เฉพาะใน Group รองรับชื่อ OID หายและ barcode นอกกรอบ พร้อมลบฟังก์ชันเก่าที่เลิกใช้
+  - **Validation (2026-12-17):** Not tested; static source/diff/reference and helper-usage review only. Replaced group-planning fixtures and removed retired profiling fixtures without execution. New-file whitespace checks are clean; repository diff retains the pre-existing main-script log whitespace. Illustrator matching, native collections, rendering and performance remain unverified.
+
+- Remove Name-marker collection and per-frame gating from OID Decode DEV. Resolve every detected frame directly through Layer `OID`, bound Variables and barcode decode, retaining OID matching, rejection rules and decoder font/checksum validation. Remove the unused marker collector; keep SKU-specific live-text refresh unchanged.
+  - **ไทย:** DEV ไม่ค้นหรือจับคู่ Name marker ก่อนหา OID แล้ว ลดการอ่านพิกัดและตรวจฟอนต์ marker ซ้ำรายกรอบ
+  - **Validation (2026-12-17):** Not tested; static source/diff/reference review only. Updated mock cases for all three sources without Name markers, absent Name layers, ignored marker font/overlap and numbering after barcode rejection, without execution. New-file whitespace checks are clean; `git diff --check` retains pre-existing main-script log whitespace. Illustrator speed and image output remain unverified.
+
+- Reorder OID Decode DEV sources to Layer `OID`, then bound OID Variables, then barcode decode. Collect each source once on demand and skip Variable/barcode scans when earlier sources cover all eligible frames. Preserve positional matching and earlier-source empty/invalid/ambiguous decisions; record the actual successful source uniformly in session logs.
+  - **ไทย:** Decode DEV อ่าน Layer OID ก่อน แล้ว Variable และ barcode เป็นขั้นสุดท้าย ช่วยหลีกเลี่ยงการสแกนทั้งเอกสารเมื่อมี OID อยู่แล้ว
+  - **Validation (2026-12-16):** Not tested; static source/diff review only. Updated priority, lazy-scan, no-source and earlier-source rejection mock cases without running them. `git diff --check` retains the pre-existing main export-log trailing whitespace. Illustrator matching, output and speed remain unverified.
+
+- Report debug step durations as `ElapsedSec` with three decimals in the main and OID Decode DEV scripts, marking durations strictly above the configured 1000 ms threshold with `***`. Add optional aggregated native-property timings, counts, errors and worst access locations for Decode DEV barcode traversal; emit summaries after scanning to keep debug file I/O out of API measurements. Retain OID validation.
+  - **ไทย:** เวลา debug เป็นวินาทีพร้อมเครื่องหมายขั้นช้า และแยกเวลาอ่าน Illustrator API ระหว่างค้น barcode ใน Decode DEV
+  - **Validation (2026-12-16):** Not tested; inspected the supplied log (15 barcode scans, 6.191–60.901 s; 59 match/decode calls, 0–0.011 s). Added/updated mock cases without execution. Static diff review only; `git diff --check` retains the pre-existing main export-log trailing whitespace. Native timing overhead and Illustrator output require verification.
+
+### Added / เพิ่ม
+
+- Create `GC-AutoCapture-OID-Decode-DEV.js` from the current main script. Prefer decoded contents of a single spatially matched TextFrame whose object name ends in `-BC`/`_BC`; validate every character's font, checksum and decoded OID format/length. Skip barcode failures, duplicates and overlaps with reasons; use the main Variable/Layer OID fallback only when no barcode candidate exists. Collect fallback Variables lazily, retain Name gating and log `Source=Barcode decode` for decoded exports.
+  - **ไทย:** เพิ่มสำเนาทดลองหา OID จาก barcode ชื่อวัตถุท้าย BC ภายในกรอบ พร้อมตรวจข้อมูลและบันทึกแหล่งที่มา
+  - **Validation (2026-12-16):** Not tested; static source/diff/reference review only. Added standalone mock fixtures without execution. Main script SHA256 checked before/after; `git diff --check` reports existing main export-log trailing whitespace. Illustrator decoded OIDs, native traversal, logs, rendering and performance remain unverified.
+
+- Add the dormant `decodeBarcodeTextFrame(item)` entry point for TextFrames whose object names end in `-BC` or `_BC`, case-insensitively. Reuse the existing per-character font check before passing unchanged contents to `decodeLibre128`; reject ineligible objects and propagate decoding errors without changing the export flow.
+  - **ไทย:** เตรียมจุดเรียก decode สำหรับชื่อวัตถุข้อความท้าย BC พร้อมตรวจฟอนต์ทุกอักขระก่อนถอดรหัส ยังไม่เรียกใช้ระหว่างส่งออก
+  - **Validation (2026-12-16):** Not tested; static source/diff review only. Extended mock fixtures without execution. `git diff --check` still reports pre-existing trailing whitespace in the main script's export log line; Illustrator font access and decoded values remain unverified.
+
+- Add the dormant ES3 `decodeLibre128(raw)` helper to the main script, adapted from the local Libre Barcode decode trial. Validate framing and checksum; support Code Sets A/B/C, switches, SHIFT and FNC1, and reject unsupported FNC2/FNC3/FNC4. Keep the helper private and uncalled by the current export flow.
+  - **ไทย:** เตรียมฟังก์ชันถอดข้อความ Libre Barcode 128 Text ไว้ใช้ภายหลัง พร้อมตรวจ checksum และเพิ่มกรณีทดสอบโดยยังไม่เรียกใช้ในงานส่งออก
+  - **Validation (2026-12-16):** Not tested; static source/reference/diff review and `git diff --check` only. Decoder fixtures added without execution; encoded Illustrator text and printed scan quality remain unverified.
+
+### Removed / ลบ
+
+- Remove `GC-AutoCapture-OID-DEV.js`, its dedicated fallback mock suite and the debug suite's `--oid-dev` target. Remove current usage instructions while preserving historical records.
+  - **ไทย:** ลบสำเนา OID DEV และจุดเรียกใช้งานที่เกี่ยวข้อง คงประวัติเดิมไว้
+  - **Validation (2026-12-16):** Not tested; static file/reference review only.
+
+### Changed / เปลี่ยน
+
+- Apply the OID DEV multi-destination debug logger to `GC-AutoCapture.js`, including the fixed startup path, output-relative `logs/debugs`, history replay and independent write cursors. Make the debug mock suite target the main script by default and retain `--oid-dev` coverage.
+  - **ไทย:** ไฟล์หลักเขียน debug ทั้ง path เดิมและ destination เหมือนสำเนา DEV แล้ว
+  - **Validation (2026-12-16):** Not tested; static source/diff review and `git diff --check` only. Mock suite updated without execution; Illustrator log output remains unverified.
+
+- Support multiple debug destinations in the OID DEV copy through `CONFIG.debugFolderPath`, retaining the fixed startup path and adding output-relative `logs/debugs` after START preflight. Replay startup history to new destinations, avoid duplicate writes on repeated START and isolate debug write failures per destination.
+  - **ไทย:** สำเนา OID DEV เขียน debug ทั้ง path เดิมและ `<output>/logs/debugs` พร้อมประวัติตั้งแต่เปิดสคริปต์
+  - **Validation (2026-12-16):** Not tested; static source/diff review and `git diff --check` only. Added mock cases without running them. Illustrator folder creation, network access and UTF-8 file output remain unverified.
+
+### Added / เพิ่ม
+
+- Create `GC-AutoCapture-OID-Content-DEV.js` directly from the main `GC-AutoCapture.js`. Match valid TextFrame contents first regardless of object name or binding, then lazily collect Variables once if needed and retain the main script's `OID` Layer fallback. Do not add a named-object OID source; preserve frame matching, ambiguity and empty-binding behavior.
+  - **ไทย:** สร้างสำเนาจากไฟล์หลัก อ่าน contents ที่ผ่านเกณฑ์ OID ก่อนโดยไม่ใช้ชื่อวัตถุ และค้น Variable เฉพาะเมื่อจำเป็น
+  - **Validation (2026-12-15):** Not tested; static source/diff review and `git diff --check` only. Added separate mock cases without running them. Illustrator matching, rendering and performance remain unverified.
+
+
+### Changed / เปลี่ยน
+
+- Move unnamed OID TextFrames to the first source in the OID DEV copy, followed by Variables, named OID TextFrames and the `OID` Layer. Collect Variables only once when a Name-eligible frame needs that source; log when no frame requires Variable fallback. Keep the frame-count lookup cap and retain ambiguity decisions from the first source.
+  - **ไทย:** สลับข้อความไม่มีชื่อมาเป็นวิธีแรก และไม่ค้น Variable เมื่อไม่มีกรอบที่จำเป็นต้องใช้
+  - **Validation (2026-12-15):** Not tested; static source/diff review only. Updated priority assertions and added mixed-source and skipped-lookup mock checks without running them. Real Illustrator timing, source selection and image output remain unverified.
+
+### Changed / เปลี่ยน
+
+- Limit OID DEV Variable lookups to the smaller of the detected frame count before skips and `CONFIG.maxOidWorkNumber`. Keep both name spellings and continue past missing names. Record the range in debug logs and `OIDVariableMax` in `JOB INFO`; other OID sources remain unrestricted by the Variable lookup range. Bindings numbered above that range are no longer searched.
+  - **ไทย:** สำเนา DEV มี 6 กรอบจะค้นถึง N6 รวม 12 ชื่อ แทนค้นถึง N16 พร้อมแสดงขอบเขตใน log
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Updated mock fixtures and added lookup-count, pre-skip frame count, config cap, zero-frame and beyond-range fallback cases without running them. Illustrator performance and output remain unverified.
+
+### Added / เพิ่ม
+
+- Extend the OID DEV copy with unnamed TextFrame contents as the third OID source, before the `OID` Layer. Scan nested document containers once on demand, consider only unnamed text with valid OID contents, and share value validation with the existing positional matcher. Preserve source priority, duplicate/overlap handling and earlier empty skips when no eligible unnamed text exists. Record `Source=Unnamed OID text` on successful fallback.
+  - **ไทย:** สำเนา DEV อ่าน OID จากข้อความไม่มีชื่อทั่วเอกสารเป็นวิธีที่ 3 และเลื่อน Layer OID เป็นวิธีที่ 4 ตามคำขอ
+  - **Validation (2026-12-15):** Not tested; static source/diff review only. Extended mock cases without running them. Real Illustrator matching, collection traversal, logs and JPG/PNG output remain unverified.
+
+### Added / เพิ่ม
+
+- Add `GC-AutoCapture-OID-DEV.js` as a standalone trial copy of the current script. Resolve OIDs in order from bound Variables, exact `N[digits]_OID`/`N[digits]-OID` TextFrame names anywhere in nested document containers, then the `OID` Layer. Advance only for absent or entirely empty candidates; preserve invalid, ambiguous and overlapping results. Log successful fallback sources and identify the trial in its window title without assigning a new release version.
+  - **ไทย:** เพิ่มสำเนาทดลองให้อ่าน OID จากชื่อวัตถุที่คัดลอกมาโดยไม่ผูก Variable ใหม่ จับคู่ตามกรอบ และไปแหล่งถัดไปเมื่อไม่พบหรือมีแต่ค่าว่าง
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added standalone mock cases without running them. Copied Illustrator object names, bindings, native collections, JPG/PNG output and session logs still require manual verification.
+
+### Changed / เปลี่ยน
+
+- Promote the completed DEV script to `GC-AutoCapture.js` and set `CONFIG.uiVersion` to `1.2.6` at the user's request. Update README, version history and both standalone test loaders to the canonical filename. Preserve the development history below.
+  - **ไทย:** ผู้ใช้ยืนยัน DEV พร้อมใช้ จึงเปลี่ยนกลับเป็น GC-AutoCapture.js เวอร์ชัน 1.2.6 พร้อมปรับจุดอ้างอิง
+  - **Validation (2026-12-15):** Not tested by the agent; static source, filename/reference and diff review only. User acceptance does not imply an automated or Illustrator test run by the agent. No commit or tag created.
+
+### Added / เพิ่ม
+
+- Fit the configured export artboard in the window once per DEV job before changing its bounds for JPG export, controlled by `CONFIG.fitArtboardBeforeExport` (default true). Snapshot all document views' zoom and center points before mutation; independently restore both properties in `restoreDocumentState()` on success or failure. Record the fit step, redraw after fitting/restoring, and retain original errors alongside restoration errors.
+  - **ไทย:** ไฟล์ DEV แสดง Fit Artboard ก่อนส่งออกแต่ละงาน พร้อมคืน zoom/ตำแหน่งมุมมองเดิมเมื่อจบหรือผิดพลาด
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added standalone mock cases for fit timing, config off, copied centers, fit/export failures, combined restoration errors and continuing to restore later views. Native Illustrator menu execution, visible fit and JPG rendering remain unverified.
+
+### Fixed / แก้ไข
+
+- Rebuild DEV TreeView items from the final selection when Select All or Uncheck All is pressed, instead of changing existing `item.text` labels. Preserve folder expansion flags; native scroll position may reset. The user reported stale markers after the previous `dialog.update()` change.
+  - **ไทย:** สองปุ่มเลือก/ยกเลิกทั้งหมดสร้างรายการใหม่จากสถานะล่าสุดเพื่อแก้เครื่องหมายค้าง โดยคงสถานะพับโฟลเดอร์ แต่ scroll อาจกลับด้านบน
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added mock cases for rebuilt all-checked/all-unchecked labels and collapsed folders; native rendering in Illustrator remains unverified.
+
+### Fixed / แก้ไข
+
+- Request a guarded `dialog.update()` after DEV preview marks/counts change, only after the dialog is shown. Keep the existing tree, selection handler and focus; log redraw exceptions without undoing selection.
+  - **ไทย:** เพิ่มการวาด Preview หลังเปลี่ยนสถานะเพื่อลดการรอ interact กับปุ่มอื่น พร้อมกัน callback ซ้ำระหว่าง redraw
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added manual cases for immediate marks/counts, repeated clicks, check/uncheck-all, and scroll/expansion retention. The reported delayed repaint still requires Illustrator verification.
+
+### Changed / เปลี่ยน
+
+- Replace the DEV preview's custom checkbox rows and scrollbar with a native ScriptUI TreeView so scrolling is handled by the control. Focus the tree on hover, preserve parent/source folder labels and expansion state, and toggle `[x]`/`[ ]` when selecting an EPS row. Update marks without rebuilding the tree during file toggles or check/uncheck-all. Native hierarchy controls replace the custom +/- buttons and `previewIndentWidth`; `previewVisibleRows` now sets approximate viewport height.
+  - **ไทย:** เปลี่ยน Preview เป็น TreeView เพื่อใช้การเลื่อนของระบบ คลิกแถว EPS เพื่อสลับเครื่องหมายเลือก และใช้ปุ่มพับ/การเยื้องมาตรฐานแทน checkbox กับปุ่ม +/- เดิม
+  - **Validation (2026-12-15):** Not tested; reviewed ScriptUI event limitations, source and diff only. Added mock tree population cases but did not run them. Hover focus, mouse-wheel scrolling, repeated file clicks and scroll retention need verification in Illustrator.
+
+### Changed / เปลี่ยน
+
+- Indent DEV preview expand/collapse buttons by `CONFIG.previewIndentWidth` (20 px per level, capped at 160 px). Replace the empty text spacer with a group whose minimum, preferred and maximum widths follow each reused row's depth.
+  - **ไทย:** ขยับปุ่ม +/- ตามระดับโฟลเดอร์ให้คล้าย Tree โดยใช้ช่องว่างที่กำหนดขนาดแน่นอน
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Nested-folder alignment after scrolling and collapse still requires Illustrator verification.
+
+### Fixed / แก้ไข
+
+- Reserve explicit text height for DEV preview folder labels and place the label/checkbox alternatives in a shared stack group. The supplied Illustrator screenshot showed expand buttons but no folder labels; the prior controls started with empty text and only their width was updated.
+  - **ไทย:** แก้ layout ชื่อโฟลเดอร์ที่ว่างใน Preview โดยกำหนดความสูงข้อความและซ้อน label/checkbox ในพื้นที่เดียวกัน
+  - **Validation (2026-12-15):** Not tested; screenshot and static source/diff review only. The screenshot confirms the prior symptom; the corrected layout still requires Illustrator verification.
+
+### Changed / เปลี่ยน
+
+- Show the immediate parent and source folder together in the DEV Batch preview root, with a trailing slash, for example `Work/EPS/`. Preserve child folder rows and selection keys.
+  - **ไทย:** Preview ของไฟล์ DEV แสดงชื่อ parent/source/ ที่แถวต้นทาง
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added helper cases for parent labels, Thai/spaces and drive roots; Illustrator display remains unverified.
+
+### Added / เพิ่ม
+
+- In `GC-AutoCapture-EPS-Select-DEV.js`, replace the read-only Batch preview with indented, collapsible folder rows and native per-file checkboxes. Reuse `CONFIG.previewVisibleRows` controls with a scrollbar, seed checks from All/Range, switch to Manual on edits, and keep the queue in sorted path order. Add check/uncheck-all buttons, selected counts on START, preflight rejection of an empty selection, and `Selection=ALL/RANGE/MANUAL` in the session log. Freeze selection controls during export and preserve checks across START rescans; newly discovered files stay unchecked in Manual mode.
+  - **ไทย:** ไฟล์ DEV ติ๊ก EPS รายไฟล์ พับโฟลเดอร์ เลื่อนรายการ และเลือก/ยกเลิกทั้งหมดได้ ปรับจากช่วงเป็นการเลือกเอง และส่งออกเฉพาะไฟล์ที่ติ๊ก
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. Added helper cases for manual checks, non-contiguous queues, duplicate basenames, range seeding, collapsed folders and changed file lists. ScriptUI rendering, scrolling, event handling and real export remain unverified.
+
+### Changed / เปลี่ยน
+
+- In `GC-AutoCapture-EPS-Select-DEV.js`, accept Batch START/END as either SKU or EPS filename with or without `.eps`, case-insensitively. Resolve filenames first, require a relative or full path for duplicate filenames, and preserve first/last SKU matching and inclusive path ordering. Update range labels and log fields; add standalone JScript helper checks.
+  - **ไทย:** ไฟล์ DEV เลือกช่วงด้วย SKU หรือชื่อ EPS มี/ไม่มีนามสกุลได้ ใช้ path แยกชื่อซ้ำและคงกฎช่วง SKU เดิม
+  - **Validation (2026-12-15):** Not tested; static source and diff review only. New helper checks have not been run; Illustrator UI and export remain unverified.
+
 ### Changed / เปลี่ยน
 
 - Look up OID Variables by exact names from N1 through N16 using both `_OID` and `-OID`, instead of enumerating every document Variable. Configure the upper bound with `maxOidWorkNumber` and deduplicate bound TextFrames.
